@@ -24,3 +24,7 @@ Browser checks at 1440 and 390 pixels confirmed all three route responses, navig
 The first GitHub Pages attempt looked for its artifact before GitHub exposed it. A retry of that run found two identically named artifacts. A fresh run published the validated batch. The deployment workflow now assigns an attempt-specific name and waits for the exact uploaded artifact ID before deploying. [Successful public deployment](https://github.com/DavidZenz/xGelo/actions/runs/46146703672)
 
 The corrected workflow deployed successfully from `f415cb7`. An independent HTTPS read-back matched all 14 installed SHA-256 hashes again at 12:54:33 UTC. The operational suite passed 104 tests, and the durable-state inventory regression checks passed with the new forecast receipt. [Verified workflow run](https://github.com/DavidZenz/xGelo/actions/runs/46146907479)
+
+### Repository handoff
+
+Commit the current public batch, the normalized inputs and receipts needed to read it, and the checks used to verify it. Keep raw captures, the expanded fitted model, superseded candidates, and private run workspaces local. Verify the live fetch can recreate the Nations League stage cache in a checkout without a previous capture and that a failed installation restores the prior state.

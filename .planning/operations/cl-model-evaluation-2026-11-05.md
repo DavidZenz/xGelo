@@ -70,3 +70,11 @@ The local factual CL page was inspected at1440px and390px:72 completed results,
 standalone preview cannot prove cross-competition navigation; that remains for
 the final three-route staged and published batch. Public CL remains404 until
 the separate validated deployment completes.
+
+Later public release observation,5November22:20UTC: the separate validated
+three-route deployment completed. The canonical CL route now servesHTTP200;
+all14 public artifact hashes matched commit
+`6d6e6c83344bcde246ba7fc53517ce131b6d7fba`, and desktop/mobile navigation,
+assets, source dates, unavailable prediction explanation and fixture lifecycle
+passed. This supersedes the earlier404 observation above. It does not change
+the failed calibration result or authorize CL tournament predictions.
