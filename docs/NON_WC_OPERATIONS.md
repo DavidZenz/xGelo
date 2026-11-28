@@ -23,6 +23,14 @@ file is not copied into staging, logged, committed or published. Existing
 provider, identity, model and owner approvals remain mandatory. A provider
 failure cannot authorize a substitute source or model.
 
+On a new refresh host, copy the approved national model from the existing
+refresh host or its backup to
+`outputs/releases/phase14-open-nb-incumbent-calibrated-v1/model/approved_model.rds`.
+Verify its SHA-256 against `model_sha256` in the adjacent release's
+`model_contract.json`. The serialized model includes its training history.
+Git carries the release contract and calibrator. The ordinary online refresh
+recreates the raw UEFA stage cache from the accepted feed.
+
 ## Refresh and publication
 
 ```bash
