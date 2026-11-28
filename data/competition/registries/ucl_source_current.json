@@ -1,13 +1,13 @@
 {
   "schema_version": "phase18-ucl-source-current-v2",
   "hash_encoding_version": "phase18-canonical-v2",
-  "committed_at_utc": "2026-11-07T10:40:52Z",
-  "transaction_generation_id": "ucl-refresh-20261107104052-07447caf9955882c29a8",
-  "transaction_generation_path": "transactions/ucl-refresh-20261107104052-07447caf9955882c29a8",
-  "transaction_generation_sha256": "4e0ccf66f957d8093d0673ebd7b2a01eb55ba25e234b098fb17efdd4939cd71e",
+  "committed_at_utc": "2026-11-28T12:04:10Z",
+  "transaction_generation_id": "ucl-refresh-20261128120410-209de8167dedc8dcb93c",
+  "transaction_generation_path": "transactions/ucl-refresh-20261128120410-209de8167dedc8dcb93c",
+  "transaction_generation_sha256": "1f1fa361435d2dcdc43f27a225c5fe6db28bf5179b0f548eafd57a6e1e8fd4da",
   "accepted_status": "accepted",
-  "accepted_generation_id": "ucl-refresh-20261107104052-07447caf9955882c29a8-accepted",
-  "accepted_generation_path": "accepted/ucl-refresh-20261107104052-07447caf9955882c29a8-accepted",
-  "accepted_generation_sha256": "442d4811e2f74e8508cd371e9b98881f2db31f4d22376161d6e8eabc08814a0e",
-  "pointer_sha256": "438ac69ed9abfce59f9d761d70edff4976d0a7235395a569b60be5d09d8985b0"
+  "accepted_generation_id": "ucl-refresh-20261128120410-209de8167dedc8dcb93c-accepted",
+  "accepted_generation_path": "accepted/ucl-refresh-20261128120410-209de8167dedc8dcb93c-accepted",
+  "accepted_generation_sha256": "2234d3e32401c65988bf6de9bc4e90909bf733e467143cf626de3d6b7f6e297d",
+  "pointer_sha256": "e956c26ead8c0338b46598d01e8dd16b854a27e0dcdd8a802a4c267974630706"
 }

@@ -1,0 +1,11 @@
+{
+  "schema_version": "phase18-ucl-raw-receipt-v1",
+  "resource": "standings",
+  "bundle_id": "ucl-live-20261128120343",
+  "raw_retained": false,
+  "bytes": 28612,
+  "raw_sha256": "4935ee62c577973e85ec533d144ed3383b3217da44b47d6c8ad0190d62b94709",
+  "aggregate_raw_sha256": "52a4f06ab0fe9b32dc283aee9f682eaaf7a93daa9b1817141d42d658c4b0f298",
+  "canonical_content_sha256": "131ad6b0c67fb78ee4604e91d5ff81ebca01dd5ab99c4fe1bd37938269cd92af",
+  "schema_fingerprint_sha256": "bf57a40386c2d3106347c3750da3637e32ae065a9ffb176766e137d40914eebe"
+}
