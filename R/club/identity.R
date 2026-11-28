@@ -30,15 +30,32 @@ phase18_club_abort <- function(reason, message, data = list()) {
   stop(condition)
 }
 
+phase18_club_normalization_contract <- function() list(
+  version = "phase18-club-normalization-v3-icu-latin-ascii",
+  unicode_form = "NFC", transform = "Latin-ASCII; Lower",
+  unmapped_non_ascii = "discard", separators = "non_ascii_alnum_to_single_space",
+  stringi_version = "1.8.7", icu_version = "74.1")
+
 phase18_normalize_club_name <- function(value) {
+  contract <- phase18_club_normalization_contract()
+  if (!requireNamespace("stringi", quietly = TRUE)) {
+    phase18_club_abort("club_normalizer_runtime_unavailable", "Deterministic club normalization requires stringi; native iconv fallback is forbidden")
+  }
+  if (!identical(as.character(utils::packageVersion("stringi")), contract$stringi_version) ||
+      !identical(as.character(stringi::stri_info()$ICU.version), contract$icu_version)) {
+    phase18_club_abort("club_normalizer_runtime_unvalidated", "Club normalization runtime differs from the reviewed stringi/ICU version")
+  }
   value <- as.character(value)
   output <- rep(NA_character_, length(value))
   present <- !is.na(value)
   if (any(present)) {
-    normalized <- iconv(trimws(value[present]), from = "", to = "ASCII//TRANSLIT", sub = "")
-    normalized <- tolower(normalized)
-    normalized <- gsub("[^a-z0-9]+", " ", normalized)
-    output[present] <- trimws(gsub("[[:space:]]+", " ", normalized))
+    text <- enc2utf8(value[present])
+    if (any(!stringi::stri_enc_isutf8(text))) phase18_club_abort("invalid_club_name_utf8", "Club names must be valid UTF-8")
+    text <- stringi::stri_trans_nfc(trimws(text))
+    text <- stringi::stri_trans_general(text, "Latin-ASCII; Lower")
+    text <- stringi::stri_replace_all_regex(text, "[^\\p{ASCII}]", "")
+    text <- gsub("[^a-z0-9]+", " ", text)
+    output[present] <- trimws(gsub("[[:space:]]+", " ", text))
   }
   output
 }
@@ -99,7 +116,7 @@ phase18_club_table_sha256 <- function(data, key) {
   )
 }
 
-phase18_club_registry_hash <- function(registries) {
+.phase18_club_registry_hash_uncached <- function(registries) {
   phase18_validate_club_registries(registries)
   keys <- phase18_club_sort_keys()
   hashes <- vapply(names(keys), function(name) {
@@ -110,6 +127,17 @@ phase18_club_registry_hash <- function(registries) {
     names = names(hashes), types = rep("character", length(hashes))
   )
 }
+
+phase18_club_registry_hash <- local({
+  previous <- NULL
+  function(registries) {
+    fingerprint <- digest::digest(registries, algo = "sha256", serialize = TRUE)
+    if (!is.null(previous) && identical(previous$fingerprint, fingerprint)) return(previous$result)
+    result <- .phase18_club_registry_hash_uncached(registries)
+    previous <<- list(fingerprint = fingerprint, result = result)
+    result
+  }
+})
 
 phase18_club_parse_time <- function(value, field, allow_blank = FALSE) {
   value <- as.character(value)
@@ -168,7 +196,7 @@ phase18_validate_nonoverlap <- function(data, group_fields, label) {
   invisible(TRUE)
 }
 
-phase18_validate_club_registries <- function(registries) {
+.phase18_validate_club_registries_uncached <- function(registries) {
   phase18_club_require_exact_schema(registries)
   expected_version <- phase18_club_identity_schema_version()
   for (name in names(registries)) {
@@ -254,6 +282,20 @@ phase18_validate_club_registries <- function(registries) {
   }
   invisible(TRUE)
 }
+
+# Reuse a semantic audit only for an exactly identical in-memory registry.
+# Hash all values, types and attributes on every call; changed objects always
+# receive the complete row-hash, review, validity and overlap checks above.
+phase18_validate_club_registries <- local({
+  previous <- NULL
+  function(registries) {
+    fingerprint <- digest::digest(registries, algo = "sha256", serialize = TRUE)
+    if (!is.null(previous) && identical(previous, fingerprint)) return(invisible(TRUE))
+    .phase18_validate_club_registries_uncached(registries)
+    previous <<- fingerprint
+    invisible(TRUE)
+  }
+})
 
 phase18_club_at_instant <- function(data, event_at) {
   if (!nrow(data)) return(data)

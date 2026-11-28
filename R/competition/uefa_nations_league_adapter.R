@@ -73,9 +73,9 @@ phase14_uefa_nl_match_statuses <- function(payload) {
   toupper(vapply(payload, function(match) phase14_uefa_nl_scalar(match$status, "status"), character(1)))
 }
 
-phase14_uefa_nl_lifecycle_state <- function(statuses) {
+phase14_uefa_nl_lifecycle_state <- function(statuses, includes_final) {
   statuses <- toupper(trimws(as.character(statuses)))
-  if (all(statuses == "FINISHED")) return("complete")
+  if (includes_final && all(statuses == "FINISHED")) return("complete")
   if (any(statuses %in% c("FINISHED", "LIVE"))) return("in_progress")
   "scheduled"
 }
@@ -119,9 +119,9 @@ phase14_uefa_nl_validate_response <- function(
   if (!is.list(payload) || !length(payload) || is.data.frame(payload)) {
     stop("Official UEFA Nations League match response must be a non-empty JSON array", call. = FALSE)
   }
-  required_fixture_fields <- c("id", "status", "seasonYear", "kickOffTime", "group", "homeTeam", "awayTeam")
+  required_fixture_fields <- c("id", "status", "seasonYear", "kickOffTime", "homeTeam", "awayTeam")
   fixture_ids <- character(length(payload))
-  group_ids <- character(length(payload))
+  group_ids <- rep(NA_character_, length(payload))
   team_ids <- character(0)
   for (index in seq_along(payload)) {
     match <- payload[[index]]
@@ -148,6 +148,15 @@ phase14_uefa_nl_validate_response <- function(
     if (is.na(kickoff) || is.na(suppressWarnings(as.POSIXct(kickoff, tz = "UTC")))) {
       stop("Official UEFA Nations League response contains a malformed kickoff", call. = FALSE)
     }
+    # UEFA appends knockout legs to the same season endpoint. Keep them in the
+    # exact source capture for the stage reader, outside the league inventory.
+    if (identical(match$round$mode, "KNOCK_OUT")) {
+      if (!is.null(match$group) || !identical(as.character(match$round$competitionId), "2014") ||
+          !identical(as.character(match$round$seasonYear), "2027")) {
+        stop("Official UEFA Nations League knockout round has inconsistent scope", call. = FALSE)
+      }
+      next
+    }
     group_ids[[index]] <- phase14_uefa_nl_scalar(match$group$id, "group ID")
     phase14_uefa_nl_team_record(match$homeTeam)
     phase14_uefa_nl_team_record(match$awayTeam)
@@ -157,11 +166,11 @@ phase14_uefa_nl_validate_response <- function(
       phase14_uefa_nl_scalar(match$awayTeam$id, "away UEFA team ID")
     )
   }
-  if (length(payload) != as.integer(expected_fixture_count)) {
+  if (sum(!is.na(group_ids)) != as.integer(expected_fixture_count)) {
     stop("Official UEFA Nations League response fixture count is not ", expected_fixture_count, call. = FALSE)
   }
   if (anyDuplicated(fixture_ids)) stop("Official UEFA Nations League response contains duplicate fixture IDs", call. = FALSE)
-  if (length(unique(group_ids)) != as.integer(expected_group_count)) {
+  if (length(unique(stats::na.omit(group_ids))) != as.integer(expected_group_count)) {
     stop("Official UEFA Nations League response group count is not ", expected_group_count, call. = FALSE)
   }
   if (length(unique(team_ids)) != as.integer(expected_team_count)) {
@@ -191,6 +200,11 @@ phase14_uefa_nl_adapt_response <- function(
     expected_group_count = expected_group_count,
     expected_team_count = expected_team_count
   )
+  edition_status <- phase14_uefa_nl_lifecycle_state(
+    phase14_uefa_nl_match_statuses(payload),
+    any(vapply(payload, function(match) identical(match$round$metaData$type, "FINAL"), logical(1)))
+  )
+  payload <- Filter(function(match) !is.null(match$group), payload)
   n <- length(payload)
   statuses <- phase14_uefa_nl_match_statuses(payload)
   fixture_rows <- lapply(payload, function(match) {
@@ -350,7 +364,7 @@ phase14_uefa_nl_adapt_response <- function(
   results <- results[, phase14_source_resource_schema()$results, drop = FALSE]
   status <- data.frame(
     source_edition_id = phase14_uefa_nl_edition_id(),
-    competition_status = phase14_uefa_nl_lifecycle_state(statuses),
+    competition_status = edition_status,
     stringsAsFactors = FALSE,
     check.names = FALSE
   )
@@ -368,7 +382,7 @@ phase14_uefa_nl_adapt_response <- function(
   )
 }
 
-phase14_uefa_nl_adapt_raw_bytes <- function(raw_bytes, artifact_type) {
+phase14_uefa_nl_decode_raw <- function(raw_bytes) {
   if (!requireNamespace("jsonlite", quietly = TRUE)) stop("jsonlite is required for the UEFA adapter", call. = FALSE)
   raw_bytes <- if (is.raw(raw_bytes)) raw_bytes else charToRaw(enc2utf8(as.character(raw_bytes)))
   payload <- jsonlite::fromJSON(rawToChar(raw_bytes), simplifyVector = FALSE)
@@ -381,7 +395,11 @@ phase14_uefa_nl_adapt_raw_bytes <- function(raw_bytes, artifact_type) {
     baseline_payload <- jsonlite::fromJSON(rawToChar(baseline), simplifyVector = FALSE)
     payload <- phase14_uefa_nl_overlay_article(baseline_payload, article)
   }
-  adapted <- phase14_uefa_nl_adapt_response(payload)
+  payload
+}
+
+phase14_uefa_nl_adapt_raw_bytes <- function(raw_bytes, artifact_type) {
+  adapted <- phase14_uefa_nl_adapt_response(phase14_uefa_nl_decode_raw(raw_bytes))
   if (!artifact_type %in% names(adapted$resources)) {
     stop("Official UEFA Nations League adapter does not expose resource: ", artifact_type, call. = FALSE)
   }
@@ -442,6 +460,9 @@ phase14_uefa_nl_article_matches <- function(article_raw, payload) {
 
 phase14_uefa_nl_overlay_article <- function(payload, article_raw) {
   phase14_uefa_nl_validate_response(payload)
+  if (any(vapply(payload, function(match) is.null(match$group), logical(1)))) {
+    stop("The league-phase results article cannot refresh the accepted knockout schedule", call. = FALSE)
+  }
   scores <- phase14_uefa_nl_article_matches(article_raw, payload)
   for (index in seq_along(payload)) {
     id <- as.character(payload[[index]]$id[[1L]])
@@ -974,7 +995,8 @@ phase15_uefa_nl_validate_stage_capture_manifest <- function(
 phase15_uefa_nl_validate_stage_capture_registry_contract <- function(
     registry_row,
     manifest,
-    paths = NULL) {
+    paths = NULL,
+    staged_raw = NULL) {
   required <- phase15_uefa_nl_stage_capture_manifest_schema()
   if (!is.data.frame(registry_row) || nrow(registry_row) != 1L || any(!required %in% names(registry_row))) {
     stop("Phase 15 stage capture registry contract is incomplete", call. = FALSE)
@@ -1004,9 +1026,13 @@ phase15_uefa_nl_validate_stage_capture_registry_contract <- function(
   if (!is.null(paths)) {
     for (field in c("capture_relative_path", "raw_relative_path")) {
       value <- as.character(registry[[field]][[1L]])
+      present <- file.exists(file.path(paths$project_root, value))
+      if (!present && field == "raw_relative_path" && is.raw(staged_raw)) {
+        present <- identical(phase13_source_sha256(staged_raw), as.character(registry$raw_sha256[[1L]]))
+      }
       if (phase15_uefa_nl_capture_missing(value) ||
           !identical(value, as.character(paths[[field]])) ||
-          !file.exists(file.path(paths$project_root, value))) {
+          !present) {
         stop("Phase 15 stage capture registry has an invalid registered ", field, call. = FALSE)
       }
     }
@@ -1180,6 +1206,12 @@ phase15_uefa_nl_read_stage_capture <- function(
   raw_payload <- jsonlite::fromJSON(rawToChar(raw_bytes), simplifyVector = FALSE)
   capture <- utils::read.csv(paths$capture_path, stringsAsFactors = FALSE, check.names = FALSE, na.strings = "")
   phase15_uefa_nl_validate_stage_capture(capture, manifest = manifest, project_root = project_root)
+  if (identical(as.character(manifest$validation_status), "valid_official_match_feed")) {
+    raw_payload <- Filter(function(match) is.null(match$group), raw_payload)
+    raw_ids <- vapply(raw_payload, function(match) as.character(match$id), character(1))
+    if (anyDuplicated(raw_ids) || !setequal(raw_ids, as.character(capture$source_fixture_id)))
+      stop("Registered stage fixture IDs disagree with the official match feed", call. = FALSE)
+  }
   if (identical(as.character(manifest$capture_status[[1L]]), "empty") && length(raw_payload)) stop("Registered empty Phase 15 stage capture raw payload is not empty", call. = FALSE)
   if (identical(as.character(manifest$capture_status[[1L]]), "accepted") && length(raw_payload) != nrow(capture)) stop("Registered Phase 15 stage capture raw row count does not match accepted rows", call. = FALSE)
   list(

@@ -377,6 +377,9 @@ phase17_nl_date_label <- function(value) {
 }
 
 phase17_nl_group_key <- function(row, context) {
+  stage <- phase17_nl_value(row, "stage_id")
+  if (nzchar(stage) && nzchar(phase17_nl_value(row, "source_fixture_id")))
+    return(phase17_nl_stage_label(stage))
   group <- phase17_public_group(row, context)
   if (nzchar(group)) group else "Unassigned group"
 }
@@ -560,8 +563,10 @@ phase17_nl_group_fixtures <- function(payload, group, context) {
       home <- phase17_nl_team_name(row, "home", context)
       away <- phase17_nl_team_name(row, "away", context)
       terminal <- phase17_nl_completed_result(row)
+      lifecycle <- phase17_nl_fixture_lifecycle(row, payload$metadata$generated_at_utc)
+      if (!isTRUE(lifecycle$completed)) terminal <- NULL
       score <- if (!is.null(terminal)) paste(terminal$home_goals, terminal$away_goals, sep = "–") else "v"
-      status <- if (!is.null(terminal)) "Final" else phase17_public_status(phase17_nl_value(row, c("match_status", "source_status", "status")))
+      status <- lifecycle$label
       date <- kickoff(row)
       date_label <- phase17_nl_date_label(date)
       if (nchar(date) >= 16L) date_label <- paste(date_label, substr(date, 12L, 16L), "UTC")
@@ -569,10 +574,10 @@ phase17_nl_group_fixtures <- function(payload, group, context) {
         value <- phase17_nl_team_flag(payload, name, context)
         if (nzchar(value)) paste0('<span class="team-flag" aria-hidden="true">', value, '</span>') else ""
       }
-      paste0('<div class="nl-group-fixture"><div class="nl-compact-teams"><span>', flag(home), phase17_html_escape(home),
+      paste0('<div class="nl-group-fixture"', phase17_nl_lifecycle_attributes(lifecycle), '><div class="nl-compact-teams"><span>', flag(home), phase17_html_escape(home),
              '</span><strong class="nl-compact-score', if (!is.null(terminal)) ' completed' else '', '">', phase17_html_escape(score),
              '</strong><span>', flag(away), phase17_html_escape(away), '</span></div><small>',
-             phase17_html_escape(paste(date_label, status, sep = " · ")), '</small></div>')
+             phase17_html_escape(date_label), ' · <span data-nl-current-status>', phase17_html_escape(status), '</span></small></div>')
     }, character(1))
     paste0('<div class="nl-fixture-day"><h4>', phase17_html_escape(day), '</h4><div class="nl-compact-fixtures">', paste(items, collapse = ""), '</div></div>')
   }, character(1))
@@ -994,19 +999,96 @@ phase17_nl_forecast_for_fixture <- function(payload, fixture_id) {
   if (length(matching)) matching[[1L]] else list()
 }
 
+phase17_nl_official_leg_forecast <- function(payload, leg) {
+  if (!identical(phase17_nl_value(leg, "stage_status"), "official")) return(list())
+  fields <- c("source_fixture_id", "stage_id", "leg_number", "scheduled_at_utc", "home_team_id", "away_team_id")
+  values <- vapply(fields, function(field) phase17_nl_value(leg, field), character(1))
+  if (any(!nzchar(values))) return(list())
+  matches <- Filter(function(row) {
+    identical(phase17_nl_value(row, "forecast_status"), "available") &&
+      identical(phase17_nl_value(row, "forecast_scope"), "regulation_time_1x2") &&
+      identical(vapply(fields, function(field) phase17_nl_value(row, field), character(1)), values)
+  }, phase17_nl_extra_rows(payload, "nl_stage_forecasts"))
+  if (length(matches) == 1L) matches[[1L]] else list()
+}
+
+phase17_nl_leg_forecast_note <- function(forecast, home, away) {
+  venue <- switch(phase17_nl_value(forecast, "venue_assumption"),
+    listed_home_advantage = paste("The model assumes home advantage for", home),
+    listed_home_confirmed = paste("The confirmed venue gives home advantage to", home),
+    away_ground_confirmed = paste("The confirmed venue gives home advantage to", away),
+    neutral_ground_confirmed = "The model treats the confirmed venue as neutral", "")
+  cutoff <- phase17_nl_value(forecast, "information_cutoff_utc")
+  paste0('<details class="nl-forecast-inputs"><summary>Forecast inputs</summary><p>Data through <time datetime="',
+    phase17_html_escape(cutoff), '">', phase17_html_escape(cutoff), '</time>. ',
+    if (nzchar(venue)) paste0(phase17_html_escape(venue), ". "),
+    if (identical(phase17_nl_value(forecast, "return_leg_assumption"), "first_leg_aggregate_excluded"))
+      "This return-leg forecast is calculated independently of the first-leg score.",
+    '</p></details>')
+}
+
+phase17_nl_official_legs <- function(payload) {
+  rows <- Filter(function(row) {
+    phase17_nl_value(row, "stage_status") %in% c("official", "completed") &&
+      nzchar(phase17_nl_value(row, "source_fixture_id")) && nzchar(phase17_nl_value(row, "source_artifact_id"))
+  }, phase17_nl_extra_rows(payload, "tournament_tree"))
+  rows <- lapply(rows, function(row) {
+    row$fixture_id <- phase17_nl_value(row, "source_fixture_id")
+    row$source_status <- if (identical(row$stage_status, "completed")) "finished" else "scheduled"
+    row
+  })
+  rows[order(vapply(rows, phase17_nl_value, character(1), fields = "scheduled_at_utc"),
+    vapply(rows, phase17_nl_value, character(1), fields = "fixture_id"), method = "radix")]
+}
+
+phase17_nl_fixture_lifecycle <- function(row, now_utc) {
+  status <- tolower(phase17_nl_value(row, c("match_status", "source_status", "fixture_status", "status")))
+  kickoff <- phase17_nl_value(row, c("confirmed_kickoff_at_utc", "scheduled_at_utc", "kickoff_at_utc"))
+  instant <- function(x) {
+    if (length(x) != 1L || is.na(x) || !grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$", x)) return(NA_real_)
+    as.numeric(as.POSIXct(x, format="%Y-%m-%dT%H:%M:%OSZ", tz="UTC"))
+  }
+  at <- instant(kickoff); cutoff <- instant(now_utc)
+  if (!is.finite(cutoff)) cutoff <- as.numeric(Sys.time())
+  pending_states <- c("scheduled", "timed", "upcoming", "not_started", "postponed", "cancelled", "canceled", "abandoned", "awarded", "in_play", "live", "suspended", "paused")
+  completed <- !is.null(phase17_nl_completed_result(row)) && !status %in% pending_states
+  state <- if (completed) "completed" else if (status %in% c("postponed", "cancelled", "canceled", "abandoned", "awarded")) status else
+    if (is.finite(at) && at <= cutoff) "result_pending" else if (!is.finite(at)) "kickoff_unconfirmed" else
+      if (status %in% c("in_play", "live", "suspended", "paused")) "in_progress" else
+        if (status %in% c("scheduled", "timed", "upcoming", "not_started")) "scheduled" else "status_unconfirmed"
+  label <- switch(state, completed="Final", result_pending="Past kickoff — result confirmation pending",
+    kickoff_unconfirmed="Kickoff unconfirmed", status_unconfirmed="Fixture status unconfirmed",
+    in_progress="In progress — final result pending", phase17_public_status(status))
+  list(state=state, label=label, kickoff_utc=if (is.finite(at)) kickoff else "", completed=completed,
+    forecast_eligible=identical(state,"scheduled") && is.finite(at) && at > cutoff)
+}
+
+phase17_nl_lifecycle_attributes <- function(lifecycle) {
+  paste0(' data-nl-fixture-state="', phase17_html_escape(lifecycle$state), '" data-nl-expirable="',
+    if (isTRUE(lifecycle$forecast_eligible)) 'true' else 'false', '"',
+    if (nzchar(lifecycle$kickoff_utc)) paste0(' data-nl-kickoff-utc="', phase17_html_escape(lifecycle$kickoff_utc), '"') else '')
+}
+
 phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
   fixture <- phase17_public_fixture(row, context)
   match_row <- if (length(fixture)) modifyList(fixture, row) else row
+  fixture_id <- phase17_nl_value(match_row, "fixture_id")
+  accepted_results <- phase17_nl_rows(payload,"results")
+  accepted_results <- accepted_results[vapply(accepted_results,function(r) identical(phase17_nl_value(r,"fixture_id"),fixture_id),logical(1))]
+  if (nzchar(fixture_id) && length(accepted_results) == 1L) match_row <- modifyList(match_row,accepted_results[[1L]])
+  lifecycle <- phase17_nl_fixture_lifecycle(match_row,payload$metadata$generated_at_utc)
   home <- phase17_nl_team_name(match_row, "home", context)
   away <- phase17_nl_team_name(match_row, "away", context)
   group <- phase17_nl_group_key(match_row, context)
   matchday <- phase17_nl_value(match_row, c("matchday", "match_day"))
   date_value <- phase17_nl_value(match_row, c("confirmed_kickoff_at_utc", "scheduled_at_utc", "kickoff_at_utc", "date"))
   date_label <- phase17_nl_date_label(date_value)
-  status_value <- if (result) phase17_nl_value(match_row, c("match_status", "source_status", "status")) else phase17_nl_value(match_row, c("source_status", "fixture_status", "status"))
-  status_label <- phase17_public_status(status_value)
+  status_label <- lifecycle$label
   fixture_id <- phase17_nl_value(match_row, "fixture_id")
-  forecast <- phase17_nl_forecast_for_fixture(payload, fixture_id)
+  is_leg <- nzchar(phase17_nl_value(match_row, "source_fixture_id")) &&
+    nzchar(phase17_nl_value(match_row, "stage_id"))
+  forecast <- if (is_leg) phase17_nl_official_leg_forecast(payload, match_row) else
+    phase17_nl_forecast_for_fixture(payload, fixture_id)
   score_home <- phase17_nl_value(match_row, c("final_home_goals", "home_goals", "regulation_home_goals"))
   score_away <- phase17_nl_value(match_row, c("final_away_goals", "away_goals", "regulation_away_goals"))
   score <- if (nzchar(score_home) && nzchar(score_away)) paste(score_home, score_away, sep = "–") else "–"
@@ -1038,23 +1120,34 @@ phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
     if (nzchar(display)) forecast_chips <- c(forecast_chips, paste0('<span class="chip">', label, ' ', phase17_html_escape(display), '</span>'))
   }
   forecast_status <- tolower(phase17_nl_value(forecast, c("forecast_status", "status")))
-  forecast_html <- if (length(forecast) && !result && length(forecast_chips)) {
+  if (is_leg && !length(forecast)) forecast_status <- "unavailable"
+  forecast_available <- isTRUE(lifecycle$forecast_eligible) && !result &&
+    all(vapply(c(forecast_home,forecast_draw,forecast_away),finite_probability,logical(1)))
+  forecast_html <- if (length(forecast) && !result && isTRUE(lifecycle$forecast_eligible) && length(forecast_chips)) {
     wdl <- if (finite_probability(forecast_home) && finite_probability(forecast_draw) && finite_probability(forecast_away)) paste0(
       '<div class="wdl"><span style="width:', phase17_nl_css_percentage(forecast_home), '"></span><span style="width:',
       phase17_nl_css_percentage(forecast_draw), '"></span><span style="width:', phase17_nl_css_percentage(forecast_away), '"></span></div>') else ""
-    paste0(wdl, '<div class="chips">', paste(forecast_chips, collapse = ""), '</div>')
-  } else if (result && nzchar(score_home) && nzchar(score_away)) paste0('<div class="chips"><span class="chip primary">Final ',
-      phase17_html_escape(score), '</span><span class="chip">Fixed in standings</span></div>') else
-    paste0('<div class="chips"><span class="chip">', if (forecast_status %in% c("suppressed", "unavailable", "unresolved")) "Forecast unavailable" else "Forecast pending", '</span></div>')
-  paste0('<article class="nl-match-card" data-filter-team="', phase17_html_escape(paste(unique(c(home, away)), collapse = "|")),
+    paste0(if (is_leg) '<strong>90-minute result forecast</strong>', wdl,
+      '<div class="chips">', paste(forecast_chips, collapse = ""), '</div>',
+      if (is_leg) phase17_nl_leg_forecast_note(forecast, home, away))
+  } else if (isTRUE(lifecycle$completed) && nzchar(score_home) && nzchar(score_away)) paste0('<div class="chips"><span class="chip primary">Final ',
+      phase17_html_escape(score), '</span>', if (!is_leg) '<span class="chip">Fixed in standings</span>', '</div>') else
+    paste0('<div class="chips"><span class="chip">', if (!isTRUE(lifecycle$forecast_eligible)) "Forecast unavailable" else if (forecast_status %in% c("suppressed", "unavailable", "unresolved")) "Forecast unavailable" else "Forecast pending", '</span></div>')
+  if (!isTRUE(lifecycle$completed)) forecast_html <- paste0('<div data-nl-forecast-display>',forecast_html,'</div>')
+  paste0('<article class="nl-match-card"', phase17_nl_lifecycle_attributes(lifecycle),
+         if (is_leg) paste0(' data-nl-source-fixture-id="', phase17_html_escape(fixture_id), '"'),
+         ' data-nl-forecast-available="', if (forecast_available) 'true' else 'false', '" data-filter-team="', phase17_html_escape(paste(unique(c(home, away)), collapse = "|")),
          '" data-filter-group="', phase17_html_escape(group), '" data-filter-matchday="', phase17_html_escape(matchday), '" data-filter-date="', phase17_html_escape(date_label),
          '" data-filter-status="', phase17_html_escape(status_label), '"><div class="match-title">', phase17_html_escape(home), ' vs ',
-         phase17_html_escape(away), '</div><div class="match-meta">', phase17_html_escape(group), ' | ', phase17_html_escape(date_label), ' | ',
-         phase17_html_escape(status_label), '</div>', forecast_html, '</article>')
+         phase17_html_escape(away), '</div><div class="match-meta">', phase17_html_escape(group),
+         if (is_leg) paste0(" · Leg ", phase17_html_escape(phase17_nl_value(match_row, "leg_number"))),
+         ' | ', phase17_html_escape(date_label),
+         if (is_leg && nchar(date_value) >= 16L) paste0(" ", phase17_html_escape(substr(date_value, 12L, 16L)), " UTC"), ' | ',
+         '<span data-nl-current-status>', phase17_html_escape(status_label), '</span></div>', forecast_html, '</article>')
 }
 
 phase17_nl_filter_toolbar <- function(payload, context) {
-  fixtures <- phase17_nl_rows(payload, "fixtures")
+  fixtures <- c(phase17_nl_rows(payload, "fixtures"), phase17_nl_official_legs(payload))
   results <- phase17_nl_rows(payload, "results")
   match_rows <- c(fixtures, results)
   groups <- sort(unique(vapply(match_rows, phase17_nl_group_key, character(1), context = context)), method = "radix")
@@ -1083,14 +1176,15 @@ phase17_nl_filter_toolbar <- function(payload, context) {
 }
 
 phase17_nl_render_fixtures <- function(payload, context) {
-  rows <- phase17_nl_rows(payload, "fixtures")
+  rows <- c(phase17_nl_official_legs(payload), phase17_nl_rows(payload, "fixtures"))
   cards <- if (length(rows)) paste(vapply(rows, function(row) phase17_nl_match_card(payload, row, context, result = FALSE), character(1)), collapse = "") else
     '<div class="nl-empty"><strong>No fixtures available</strong><p>The accepted fixture schedule is not available yet.</p></div>'
   paste0('<section id="fixtures" class="section nl-view" data-nl-view="fixtures"><div class="match-grid nl-match-grid">', cards, '</div></section>')
 }
 
 phase17_nl_render_results <- function(payload, context) {
-  rows <- phase17_nl_rows(payload, "results")
+  rows <- c(Filter(function(row) identical(row$stage_status, "completed"), phase17_nl_official_legs(payload)),
+    phase17_nl_rows(payload, "results"))
   completed <- rows[vapply(rows, function(row) {
     status <- tolower(phase17_nl_value(row, c("match_status", "source_status", "status")))
     home <- phase17_nl_value(row, c("final_home_goals", "home_goals", "regulation_home_goals"))
@@ -1108,6 +1202,26 @@ phase17_nl_path_team_name <- function(row, context) {
   team_id <- phase17_nl_value(row, "team_id")
   if (nzchar(team_id)) return(tools::toTitleCase(gsub("^team_", "", gsub("_", " ", team_id))))
   name
+}
+
+phase17_nl_mc_precision_note <- function(payload) {
+  precision <- payload$metadata$monte_carlo_precision
+  if (is.null(precision) && exists("uefa_nl_mc_precision", mode = "function"))
+    precision <- tryCatch(uefa_nl_mc_precision(payload$metadata$simulation_count), error = function(e) NULL)
+  if (is.null(precision)) return('<p class="nl-table-note">Monte Carlo precision is unavailable.</p>')
+  prefix <- if (isTRUE(precision$sufficient)) "" else "Low-precision preview: not suitable for reliable tournament forecasts. "
+  paste0('<p class="nl-table-note nl-mc-precision"', if (!isTRUE(precision$sufficient)) ' role="status"' else '', '>',
+    phase17_html_escape(paste0(prefix, format(precision$simulation_count, big.mark = ",", scientific = FALSE, trim = TRUE),
+      " simulations; 95% pointwise Monte Carlo interval half-width is at most ",
+      sprintf("%.2f", 100 * precision$worst_case_half_width),
+      " percentage points. These intervals describe simulation sampling error, exclude model uncertainty, and do not provide simultaneous coverage for every team.")), '</p>')
+}
+
+phase17_nl_mc_interval_label <- function(payload, probability) {
+  if (!exists("uefa_nl_mc_interval", mode = "function")) return("")
+  interval <- tryCatch(uefa_nl_mc_interval(probability, payload$metadata$simulation_count), error = function(e) NULL)
+  if (is.null(interval) || !nrow(interval) || !is.finite(interval$mc_lower_95[[1L]])) return("")
+  sprintf("95%% pointwise Monte Carlo interval %.2f%% to %.2f%%", 100 * interval$mc_lower_95[[1L]], 100 * interval$mc_upper_95[[1L]])
 }
 
 phase17_nl_render_title_chart <- function(payload, context) {
@@ -1134,10 +1248,13 @@ phase17_nl_render_title_chart <- function(payload, context) {
   body <- if (length(rows)) paste(vapply(rows, function(row) {
     flag <- phase17_nl_team_flag(payload, row$name, context)
     label <- paste0(row$name, ": title ", phase17_nl_percentage(row$title), "; reach the Finals ", phase17_nl_percentage(row$finals))
+    intervals <- c(phase17_nl_mc_interval_label(payload, row$title), phase17_nl_mc_interval_label(payload, row$finals))
+    intervals <- intervals[nzchar(intervals)]
+    if (length(intervals)) label <- paste(label, paste(intervals, collapse = "; "), sep = "; ")
     paste0('<div class="nl-title-row"><div class="team-ident">', if (nzchar(flag)) paste0('<span class="team-flag" aria-hidden="true">', flag, '</span>') else '',
            '<span class="team-name">', phase17_html_escape(row$name), '</span></div>',
            '<div class="nl-title-track" role="img" aria-label="', phase17_html_escape(label), '">', bar(row$finals, "finals"), bar(row$title, "title"), '</div>',
-           '<span class="nl-title-value">', phase17_html_escape(phase17_nl_percentage(row$title)), '</span><span class="nl-finals-value">', phase17_html_escape(phase17_nl_percentage(row$finals)), '</span></div>')
+           '<span class="nl-title-value" title="', phase17_html_escape(phase17_nl_mc_interval_label(payload, row$title)), '">', phase17_html_escape(phase17_nl_percentage(row$title)), '</span><span class="nl-finals-value" title="', phase17_html_escape(phase17_nl_mc_interval_label(payload, row$finals)), '">', phase17_html_escape(phase17_nl_percentage(row$finals)), '</span></div>')
   }, character(1)), collapse = "") else '<p class="nl-table-note">The accepted League A roster is unavailable.</p>'
   cutoff <- phase17_public_scalar(payload$metadata$accepted_data_cutoff_utc %||% payload$metadata$last_refresh_at_utc)
   count <- phase17_public_scalar(payload$metadata$simulation_count)
@@ -1146,7 +1263,8 @@ phase17_nl_render_title_chart <- function(payload, context) {
          '<div class="nl-title-legend"><span><i class="title"></i>Win the title</span><span><i class="finals"></i>Reach the Finals</span></div>',
          '<div class="nl-title-heading"><span>Team</span><span>Probability</span><span>Title</span><span>Finals</span></div>', body,
          '<div class="nl-title-axis"><span></span><div><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div><span></span><span></span></div>',
-         '<p class="nl-table-note">Accepted data cutoff: ', phase17_html_escape(cutoff), ' · ', phase17_html_escape(count), ' simulations.</p></div>')
+         '<p class="nl-table-note">Accepted data cutoff: ', phase17_html_escape(cutoff), ' · ', phase17_html_escape(count), ' simulations.</p>',
+         phase17_nl_mc_precision_note(payload), '</div>')
 }
 
 phase17_nl_render_outlook_summary <- function(payload, context) {
@@ -1269,7 +1387,7 @@ phase17_nl_render_euro_safety_net <- function(payload, context) {
   paste0('<section id="euro-2028" class="section nl-view" data-nl-view="euro-2028"><div class="section-heading"><div><p class="eyebrow">EURO 2028 safety net</p><h2>Your Nations League route to EURO 2028</h2></div></div>',
     '<p class="euro-priority-note"><strong>Priority before teams qualify elsewhere. This is not a play-off entry probability.</strong></p>',
     '<p>The Nations League can provide a second route to EURO play-offs. This table projects candidate priority before teams qualify through other routes. Average positions describe uncertainty across simulations; they are not confirmed rankings.</p>',
-    '<p class="euro-meta">Accepted data cutoff: ', phase17_html_escape(cutoff), ' · ', phase17_html_escape(count), ' simulations · <a href="../euro-qualifying/">EURO qualifying dashboard</a></p>', unavailable,
+    '<p class="euro-meta">Accepted data cutoff: ', phase17_html_escape(cutoff), ' · ', phase17_html_escape(count), ' simulations · <a href="../euro-qualifying/">EURO qualifying dashboard</a></p>', phase17_nl_mc_precision_note(payload), unavailable,
     '<div class="euro-filters"><label for="euro-team-search">Team search<input id="euro-team-search" type="search" placeholder="Search teams"></label><label for="euro-league-filter">League<select id="euro-league-filter"><option value="">All leagues</option><option>A</option><option>B</option><option>C</option><option>D</option></select></label><button id="euro-clear-filters" type="button">Clear filters</button><p id="euro-team-count" role="status">Showing ', length(rows), ' teams.</p></div>',
     '<div class="nl-table-scroll euro-table-panel" tabindex="0" role="region" aria-label="EURO 2028 Nations League priority table. Scroll horizontally for all columns."><table class="nl-group-table euro-priority-table"><colgroup><col style="width:26%"><col style="width:10%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup><caption class="contract-labels">Projected priority before exclusions for other qualification routes</caption><thead><tr><th scope="col">Team</th><th scope="col">NL group</th><th scope="col">Win group</th><th scope="col">Winner priority</th><th scope="col">Avg. NL rank</th><th scope="col">Avg. queue position</th></tr></thead><tbody>', body, '</tbody></table></div>',
     '<p id="euro-no-teams" hidden>No teams match the selected filters.</p>',
@@ -1380,8 +1498,12 @@ phase17_nl_tree_stage <- function(stage_id, stage_rows, topology_rows, payload, 
   }
   stage_status <- if (length(stage_rows)) phase17_public_status(phase17_nl_value(stage_rows[[1L]], "stage_status")) else "Unresolved"
   modal_stage <- stage_id %in% c("league_a_semi_final", "league_a_final", "league_a_third_place")
+  official <- vapply(stage_rows, function(row)
+    phase17_nl_value(row, "stage_status") %in% c("official", "completed"), logical(1))
   stage_note <- if (!length(stage_rows)) {
     "Projected slots unresolved"
+  } else if (all(official)) {
+    paste(sum(official), "official fixture(s)")
   } else if (modal_stage) {
     "Most-likely simulated participant path"
   } else if (length(stage_rows) > 1L) {
@@ -1394,9 +1516,25 @@ phase17_nl_tree_stage <- function(stage_id, stage_rows, topology_rows, payload, 
     identity <- phase17_nl_tree_identity(row, stage_id, index)
     status <- phase17_public_status(phase17_nl_value(row, c("resolution_status", "stage_status")))
     if (!nzchar(status)) status <- "Unresolved"
-    card_label <- if (modal_stage) "Modal path" else if (length(stage_rows) > 1L) paste0("Candidate ", sprintf("%02d", index)) else "Projected tie"
-    probability_html <- phase17_nl_tree_probability_html(payload, row, stage_id)
-    paste0('<article class="tree-match" data-tie-id="', phase17_html_escape(identity$tie_id), '" data-match-id="', phase17_html_escape(identity$match_id), '" data-slot-home="', phase17_html_escape(identity$home), '" data-slot-away="', phase17_html_escape(identity$away), '"><div class="tree-match-head"><span>', card_label, ' · ', phase17_html_escape(identity$match_id), '</span><span>', phase17_html_escape(status), '</span></div>',
+    card_label <- if (official[[index]]) paste("Official fixture · Leg", phase17_nl_value(row, "leg_number")) else if (modal_stage) "Modal path" else if (length(stage_rows) > 1L) paste0("Candidate ", sprintf("%02d", index)) else "Projected tie"
+    probability_html <- if (!official[[index]]) phase17_nl_tree_probability_html(payload, row, stage_id) else ""
+    attrs <- ""
+    if (official[[index]]) {
+      forecast <- phase17_nl_official_leg_forecast(payload, row)
+      fixture <- row
+      fixture$source_status <- if (identical(phase17_nl_value(row, "stage_status"), "completed")) "finished" else "scheduled"
+      lifecycle <- phase17_nl_fixture_lifecycle(fixture, payload$metadata$generated_at_utc)
+      if (length(forecast) && lifecycle$forecast_eligible) {
+        attrs <- phase17_nl_lifecycle_attributes(lifecycle)
+        probability_html <- paste0('<div data-nl-forecast-display><strong>90-minute result forecast</strong><p>',
+          'Home ', phase17_html_escape(phase17_public_percentage(forecast$p_home)),
+          ' · Draw ', phase17_html_escape(phase17_public_percentage(forecast$p_draw)),
+          ' · Away ', phase17_html_escape(phase17_public_percentage(forecast$p_away)), '</p>',
+          phase17_nl_leg_forecast_note(forecast, phase17_nl_team_name(row, "home", context),
+            phase17_nl_team_name(row, "away", context)), '</div>')
+      }
+    }
+    paste0('<article class="tree-match"', attrs, ' data-tie-id="', phase17_html_escape(identity$tie_id), '" data-match-id="', phase17_html_escape(identity$match_id), '" data-slot-home="', phase17_html_escape(identity$home), '" data-slot-away="', phase17_html_escape(identity$away), '"><div class="tree-match-head"><span>', card_label, ' · ', phase17_html_escape(identity$match_id), '</span><span>', phase17_html_escape(status), '</span></div>',
            '<div class="tree-slot"><span class="tree-slot-side">Home</span><strong>', phase17_html_escape(phase17_nl_slot_label(row, "home", context)), '</strong></div>',
            '<div class="tree-slot"><span class="tree-slot-side">Away</span><strong>', phase17_html_escape(phase17_nl_slot_label(row, "away", context)), '</strong></div>', probability_html, '</article>')
   }, character(1)), collapse = "") else
@@ -1420,10 +1558,10 @@ phase17_nl_render_tree <- function(payload, context) {
     phase17_nl_tree_stage(stage_id, candidate_rows, topology_rows, payload, context)
   }, character(1)), collapse = "")
   knockout_html <- paste0('<div class="nl-bracket-grid"><div class="nl-bracket-column">', render_stage_group("league_a_quarter_final"), '</div><div class="nl-bracket-column">', render_stage_group("league_a_semi_final"), '</div><div class="nl-bracket-column nl-bracket-final-column">', render_stage_group(c("league_a_final", "league_a_third_place")), '</div></div>')
-  paste0('<section id="tree" class="section nl-view" data-nl-view="tree"><div class="section-heading"><div><p class="eyebrow">Tournament tree</p><h2>Projected Nations League progression</h2></div><p class="section-intro">The accepted simulation follows the knockout path through quarter-finals, semi-finals, and final. Quarter-final cards retain every legal draw candidate; later rounds show the modal participant path.</p></div>',
-         '<div class="nl-tree-note"><strong>How to read this:</strong> the semifinal, final, and third-place cards are the most-likely simulated participant path. The Outlook tab carries the full progression probabilities; rule inputs that are still unresolved remain marked below.</div>',
+  paste0('<section id="tree" class="section nl-view" data-nl-view="tree"><div class="section-heading"><div><p class="eyebrow">Tournament tree</p><h2>Nations League knockout stages</h2></div></div>',
+         '<div class="nl-tree-note">Official fixtures show confirmed pairings. Draw candidates show possible ties before a draw is available. A modal path shows the most frequent simulated pairing for that slot. The Outlook tab gives each team’s progression probabilities.</div>',
          '<div class="nl-tree-block"><h2>League A knockout</h2>', knockout_html, '</div>',
-         '<div class="nl-tree-block"><h2>Promotion / relegation play-offs</h2><p class="nl-table-note">Each stage has four ties. Until an official draw is accepted, cards show possible rank-slot pairings with their modal projected teams; they are draw candidates, not one confirmed bracket. The lower-league team hosts the first leg.</p><div class="nl-tree-grid nl-playoff-grid">', render_stage_group(playoff_order), '</div></div></section>')
+         '<div class="nl-tree-block"><h2>Promotion / relegation play-offs</h2><p class="nl-table-note">Each stage has four two-legged ties. The lower-league team hosts the first leg.</p><div class="nl-tree-grid nl-playoff-grid">', render_stage_group(playoff_order), '</div></div></section>')
 }
 
 phase17_nl_render_outlook <- function(payload, context) {
@@ -1491,13 +1629,18 @@ phase17_nl_render_dashboard <- function(payload, route) {
   definitions <- phase17_nl_group_definitions(payload, context)
   fixture_rows <- phase17_nl_rows(payload, "fixtures")
   result_rows <- phase17_nl_rows(payload, "results")
-  forecast_rows <- phase17_nl_rows(payload, "match_forecasts")
-  fixture_count <- length(fixture_rows)
-  forecast_count <- length(forecast_rows)
-  forecast_available_count <- sum(vapply(forecast_rows, function(row) {
-    tolower(phase17_nl_value(row, c("forecast_status", "status"))) %in% c("available", "projected", "ready")
+  legs <- phase17_nl_official_legs(payload)
+  fixture_count <- length(fixture_rows) + length(legs)
+  scheduled <- Filter(function(row) isTRUE(phase17_nl_fixture_lifecycle(row, metadata$generated_at_utc)$forecast_eligible),
+    c(fixture_rows, legs))
+  forecast_count <- length(scheduled)
+  forecast_available_count <- sum(vapply(scheduled, function(row) {
+    forecast <- if (nzchar(phase17_nl_value(row, "stage_id"))) phase17_nl_official_leg_forecast(payload, row) else
+      phase17_nl_forecast_for_fixture(payload, phase17_nl_value(row, "fixture_id"))
+    tolower(phase17_nl_value(forecast, c("forecast_status", "status"))) %in% c("available", "projected", "ready")
   }, logical(1)))
   completed_count <- sum(vapply(result_rows, function(row) !is.null(phase17_nl_completed_result(row)), logical(1)))
+  completed_count <- completed_count + sum(vapply(legs, function(row) identical(row$stage_status, "completed"), logical(1)))
   league_count <- length(unique(vapply(definitions, function(definition) phase17_public_scalar(definition$league), character(1))))
   team_count <- length(unique(unname(context$teams[nzchar(context$teams)])))
   rank_rows <- phase17_nl_rows(payload, "projected_outcomes")
@@ -1511,7 +1654,7 @@ phase17_nl_render_dashboard <- function(payload, route) {
   tabs <- c(groups = "Groups", fixtures = "Fixtures", results = "Results", outlook = "Outlook", "euro-2028" = "EURO 2028", tree = "Tournament tree", format = "Format")
   tab_html <- paste(vapply(names(tabs), function(id) paste0('<button type="button" class="tab nl-tab', if (identical(id, "groups")) ' active is-active' else '', '" data-nl-tab="', id, '" aria-controls="', id, '" aria-selected="', if (identical(id, "groups")) "true" else "false", '">', tabs[[id]], '</button>'), character(1)), collapse = "")
   contract_labels <- paste(vapply(payload$sections, function(section) phase17_html_escape(section$label), character(1)), collapse = " ")
-  paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>', phase17_html_escape(title), '</title><style>',
+  paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1"><title>', phase17_html_escape(title), '</title><style>',
     ':root{--ink:#1d1d1f;--muted:#666;--line:#d8d8d8;--paper:#f7f6f2;--panel:#fff;--blue:#3573a8;--blue-dark:#24577e;--blue-soft:#eef6fb;--gold:#d29d2b;--green:#3b8754;--danger:#b23a2f}*{box-sizing:border-box}html{scroll-behavior:smooth}body{font:14px/1.5 Arial,Helvetica,sans-serif;background:var(--paper);color:var(--ink);margin:0}main{max-width:1180px;margin:0 auto;padding:24px}.nl-header{display:flex;justify-content:space-between;gap:24px;align-items:flex-end;padding:12px 0 24px;border-bottom:1px solid var(--line)}.nl-header h1{font-size:34px;line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}.nl-header p{color:var(--muted);margin:0}.nl-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700}.nl-header-status{white-space:nowrap;background:var(--blue-soft);color:var(--blue-dark);padding:8px 12px;border-radius:999px}.nl-header-status:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green)}.nl-meta{display:flex;gap:20px;flex-wrap:wrap;padding:14px 0;color:var(--muted);font-size:12px}.nl-meta b{color:var(--ink);display:block;font-size:13px}.nl-hero{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:4px 0 20px}.nl-metric{background:var(--panel);padding:16px}.nl-metric span{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.nl-metric strong{display:block;font-size:22px;margin-top:4px}.warning{border-left:4px solid var(--danger);background:#fff;padding:12px 16px;overflow-wrap:anywhere;margin:12px 0}.warning p{margin:4px 0}.nl-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:18px 0 14px;border-bottom:1px solid var(--line)}.nl-tab{border:0;background:transparent;color:var(--muted);padding:12px 16px;min-height:46px;font-weight:700;cursor:pointer}.nl-tab.is-active{background:var(--ink);color:#fff}.nl-tab:not(.is-active):hover{color:var(--ink)}.nl-filters{display:flex;gap:10px;align-items:end;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);padding:14px;margin:0 0 18px}.nl-filters label{font-weight:700;font-size:12px;color:var(--muted)}.nl-filters input,.nl-filters select{display:block;min-width:150px;min-height:42px;margin-top:4px;border:1px solid #aaa;background:#fff;padding:7px 9px;font:inherit;color:var(--ink)}.nl-filters input{min-width:190px}.nl-filters button{min-height:42px;padding:8px 13px;background:#fff;border:1px solid var(--blue);color:var(--ink);font-weight:700;cursor:pointer}.nl-filters p{margin:0 0 8px;color:var(--muted);font-size:12px}.section-heading{display:flex;justify-content:space-between;gap:24px;align-items:end;margin:10px 0 14px}.section-heading h2{font-size:25px;margin:0}.eyebrow{margin:0 0 3px;color:var(--blue);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.09em}.section-intro{max-width:560px;color:var(--muted);margin:0}.nl-group-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.nl-group-card,.nl-format-card,.nl-match-card,.nl-empty{background:var(--panel);border:1px solid var(--line);padding:16px}.nl-card-heading{display:flex;justify-content:space-between;gap:12px;align-items:start}.nl-card-heading h3,.nl-format-card h3{margin:0;font-size:19px}.nl-card-state{color:var(--muted);font-size:11px;text-align:right}.nl-group-card .group-head{display:flex;justify-content:space-between;gap:12px;align-items:start;margin-bottom:9px}.group-toggle{display:inline-flex;gap:0;border:1px solid var(--line);background:#f9f9f7;border-radius:999px;overflow:hidden;margin:0 0 8px}.group-toggle button{border:0;background:transparent;color:var(--muted);padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}.group-toggle button.active{background:var(--ink);color:#fff}.group-view[hidden]{display:none!important}.nl-table-note{color:var(--muted);font-size:12px;min-height:36px;margin:8px 0}.nl-table-scroll{max-width:100%;overflow-x:auto}.nl-group-table{border-collapse:separate;border-spacing:3px;width:100%;min-width:570px;font-size:13px}.nl-group-table.current-table{min-width:700px}.nl-group-table th,.nl-group-table td,.nl-outlook-table th,.nl-outlook-table td{border-bottom:1px solid var(--line);padding:9px 7px;text-align:left;vertical-align:middle}.nl-outlook-table{border-collapse:collapse;width:100%;font-size:13px}.nl-group-table th:first-child{width:40%}.nl-group-table td:nth-child(n+3),.nl-group-table th:nth-child(n+3){text-align:right}.nl-group-table .status-head,.nl-group-table .status-cell{width:34px;text-align:center!important}.nl-table-status{display:inline-flex;align-items:center;justify-content:center;width:21px;height:21px;border-radius:50%;font-size:12px;font-weight:700}.nl-table-status-unresolved{background:#fff3d6;color:#996b00}.nl-table-status-resolved,.nl-table-status-current{background:#e7f4eb;color:#28653a}.nl-table-status-pending{background:#f1f1ef;color:var(--muted)}.nl-status-muted{color:var(--muted);font-size:11px}.nl-table-empty{text-align:left!important;color:var(--muted);padding:16px!important}.nl-match-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.nl-match-card{padding:14px}.nl-match-top,.nl-match-bottom{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--muted);font-size:11px}.nl-match-teams{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:15px 0 12px}.nl-match-teams strong{display:block;font-size:16px}.nl-match-teams small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.nl-match-teams .away{text-align:right}.nl-score{font-size:18px;white-space:nowrap}.nl-probabilities{display:flex;gap:10px;margin:8px 0 0}.nl-probabilities span{display:flex;gap:3px;align-items:baseline}.nl-probabilities b{color:var(--blue-dark)}.nl-probabilities small{color:var(--muted);font-size:10px}.nl-match-meta{margin:8px 0 0;color:var(--muted);font-size:11px}.nl-empty{border-left:4px solid var(--gold);padding:18px}.nl-empty strong{font-size:16px}.nl-empty p{color:var(--muted);margin:4px 0 0}.nl-empty-warning{border-left-color:var(--gold)}.nl-format-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.nl-format-card ul{list-style:none;padding:0;margin:12px 0 0}.nl-format-card li{border-top:1px solid var(--line);padding:7px 0}.nl-details{margin-top:20px;background:var(--panel);border:1px solid var(--line);padding:14px}.nl-details summary{font-weight:700;cursor:pointer}.nl-details dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:14px 0 0}.nl-details dd{margin:0;overflow-wrap:anywhere}.credits{overflow-wrap:anywhere}.contract-labels{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.nl-view[hidden]{display:none!important}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}@media(max-width:800px){main{padding:16px}.nl-header{display:block}.nl-header-status{display:inline-flex;margin-top:14px}.nl-hero{grid-template-columns:repeat(2,1fr)}.nl-group-grid,.nl-match-grid{grid-template-columns:1fr}.nl-format-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.section-heading{display:block}.section-intro{margin-top:8px}.nl-filters{display:grid;grid-template-columns:1fr}.nl-filters label,.nl-filters input,.nl-filters select,.nl-filters button{width:100%}}@media(max-width:460px){.nl-hero{grid-template-columns:1fr}.nl-format-grid{grid-template-columns:1fr}.nl-header h1{font-size:27px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}',
     '</style><style>',
     'header.nl-header{display:block;padding:22px 24px 14px;border-bottom:1px solid var(--line);background:#fff}.nl-header h1{margin:0;font-size:30px;font-weight:700;line-height:1.05;letter-spacing:0}.nl-header .subhead{margin-top:8px;max-width:980px;color:#444}.nl-header .meta{margin-top:10px;color:var(--muted);font-size:12px}.nl-dashboard{max-width:none;margin:0;padding:18px 24px 32px}.tabs.nl-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;border-bottom:0}.tab.nl-tab{border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 10px;min-height:0;border-radius:0;font-weight:700;cursor:pointer}.tab.nl-tab.active,.tab.nl-tab.is-active{border-color:var(--ink);background:var(--ink);color:#fff}.tab.nl-tab:not(.is-active):hover{color:var(--ink)}.section{display:none}.section.active{display:block}.hero.nl-hero{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;background:transparent;border:0;margin:0 0 18px}.metric.nl-metric{background:#fff;border-top:3px solid var(--blue);padding:12px;min-height:82px}.metric.nl-metric .label{font-size:12px;color:var(--muted);text-transform:uppercase}.metric.nl-metric .value{font-size:24px;font-weight:700;margin-top:4px}.metric.nl-metric .note{font-size:12px;color:var(--muted)}.nl-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:end;background:transparent;border:0;padding:0;margin:10px 0 18px}.nl-filters label{font-weight:400;font-size:14px;color:var(--ink)}.nl-filters input,.nl-filters select{display:block;min-width:180px;min-height:0;margin-top:0;border:1px solid var(--line);background:#fff;padding:8px;font:inherit;color:var(--ink)}.nl-filters input{min-width:180px}.nl-filters button{min-height:0;padding:8px 10px;background:#fff;border:1px solid var(--line);color:var(--ink);font-weight:700;cursor:pointer}.nl-filters p{margin:0 0 0;color:var(--muted);font-size:12px}.nl-filters[hidden]{display:none!important}.grid-groups.nl-group-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.group-box.nl-group-card{background:#fff;border:1px solid var(--line);padding:10px;overflow-x:auto}.group-box .group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.group-box h2{font-size:15px;margin:0;font-weight:700}.group-league{display:block;margin-top:2px;color:var(--muted);font-size:11px}.group-box .group-toggle{display:inline-flex;border:1px solid var(--line);background:#f9f9f7;border-radius:0;overflow:visible;margin:0}.group-box .group-toggle button{border:0;border-right:1px solid var(--line);background:transparent;padding:5px 8px;font-size:12px;font-weight:700;color:#555;cursor:pointer}.group-box .group-toggle button:last-child{border-right:0}.group-box .group-toggle button.active{background:var(--ink);color:#fff}.nl-table-scroll{max-width:100%;overflow-x:auto}.nl-group-table{min-width:700px;border-collapse:separate;border-spacing:3px;width:100%;font-size:12px}.nl-group-table.current-table{min-width:700px}.nl-group-table th,.nl-group-table td{border-bottom:0;padding:5px 4px;text-align:left;vertical-align:middle}.nl-group-table thead tr{height:44px}.nl-group-table tbody tr{height:50px}.nl-group-table th{text-align:center;vertical-align:bottom;color:#555;font-weight:700}.nl-group-table th:first-child{text-align:left}.nl-group-table th.xpts-head,.nl-group-table th.xgd-head,.nl-group-table th.standing-head{font-size:11px;line-height:1.1}.nl-group-table td.num,.nl-group-table th.num{text-align:right}.team-cell{min-width:150px}.team-ident{display:flex;align-items:center;gap:8px;font-weight:700}.team-name{font-size:15px;line-height:1.15}.xpts-cell{width:48px;text-align:center;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}.xgd-cell{width:58px;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}.standing-cell{width:46.6667px;height:50px;text-align:center;vertical-align:middle;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}.heat-cell{position:relative;width:58px;height:50px;text-align:center;border-radius:8px;background:rgba(53,115,168,var(--heat));color:#163c5d;font-weight:800;font-size:15px;font-variant-numeric:tabular-nums;overflow:hidden}.heat-cell.strong{color:#fff}.heat-cell:after{content:"";position:absolute;left:9px;bottom:8px;width:calc(var(--prob) * (100% - 18px));height:5px;border-radius:6px;background:currentColor;opacity:.72}.heat-cell.empty{background:transparent;color:var(--ink);border-radius:0}.heat-cell.empty:after{display:none}.heat-cell .heat-val{position:relative;z-index:1}.nl-match-grid.match-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.match-card.nl-match-card{background:#fff;border:1px solid var(--line);padding:10px}.match-title{font-weight:700;font-size:15px}.match-meta{font-size:12px;color:var(--muted);margin:2px 0 8px}.wdl{display:flex;height:10px;margin:8px 0;background:#eee}.wdl span:nth-child(1){background:var(--blue)}.wdl span:nth-child(2){background:var(--gold)}.wdl span:nth-child(3){background:var(--green)}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.chip{border:1px solid var(--line);padding:3px 6px;font-size:12px;background:#fafafa}.chip.primary{font-weight:800;background:var(--blue-soft);border-color:#b5c7d8;color:var(--blue-dark)}.nl-format-grid.grid-groups{grid-template-columns:repeat(4,minmax(0,1fr))}.nl-format-card{background:#fff;border:1px solid var(--line);padding:10px}.nl-format-card h3{font-size:15px;margin:0}.nl-details{margin-top:18px;background:#fff;border:1px solid var(--line);padding:10px}.nl-details summary{font-weight:700;cursor:pointer}.nl-details dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:10px 0 0}.nl-view[hidden]{display:none!important}@media(max-width:1180px){.hero.nl-hero{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:980px){.hero.nl-hero{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-groups.nl-group-grid,.nl-match-grid.match-grid{grid-template-columns:1fr}.nl-format-grid.grid-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.nl-dashboard,header.nl-header{padding-left:14px;padding-right:14px}.hero.nl-hero{grid-template-columns:1fr}}',
@@ -1523,7 +1666,8 @@ phase17_nl_render_dashboard <- function(payload, route) {
     '.euro-priority-note{padding:14px 16px;background:var(--blue-soft);border-left:4px solid var(--blue-dark);color:var(--blue-dark)}.euro-meta{font-size:12px;color:#555}.euro-meta a{color:#24577e}.euro-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:20px 0 14px}.euro-filters label{font-size:12px;font-weight:700}.euro-filters input,.euro-filters select{display:block;min-height:42px;margin-top:4px;padding:8px;border:1px solid #aaa;background:white;font:inherit}.euro-filters button{min-height:42px;padding:8px 12px;background:white;border:1px solid #aaa;font:inherit;cursor:pointer}.euro-filters p{margin:0 0 8px;color:#555;font-size:12px}.euro-table-panel{max-width:100%;min-width:0;background:white;border:1px solid var(--line);padding:10px}.euro-priority-table{width:100%;min-width:820px;table-layout:fixed;font-variant-numeric:tabular-nums}.euro-priority-table th:first-child{width:26%}.euro-priority-table .heat-cell,.euro-priority-table .standing-cell{width:auto}.euro-priority-table th:nth-child(2),.euro-priority-table td:nth-child(2){text-align:center}.euro-priority-table th,.euro-priority-table td{padding:12px 10px}.euro-priority-table .heat-cell:not(.empty){background:rgba(39,91,181,calc(.08 + var(--prob)*.18));color:#14345d}.euro-group{display:inline-block;padding:4px 9px;color:white;font-size:12px;font-weight:700;border-radius:3px;white-space:nowrap}.euro-group.league-a{background:#24577e}.euro-group.league-b{background:#236951}.euro-group.league-c{background:#8c4c10}.euro-group.league-d{background:#704099}.euro-range{max-width:180px;margin-left:auto}.euro-range summary{cursor:pointer}.euro-range span{display:block;font-size:11px;color:#555;margin-top:5px}.euro-range summary:focus-visible,.euro-filters :focus-visible{outline:2px solid #24577e;outline-offset:3px}.euro-priority-row[hidden],#euro-no-teams[hidden]{display:none!important}@media(max-width:650px){.euro-table-panel{padding:4px}.euro-filters input{max-width:100%}.euro-priority-table .team-cell{min-width:140px}}',
     '</style></head><body><header class="nl-header"><h1>', phase17_html_escape(title), '</h1><div class="subhead">Forecast-led group tables, fixtures, and tournament outlook. <strong>', phase17_html_escape(status_label), '</strong></div><div class="meta">Source: ', phase17_html_escape(phase17_public_scalar(metadata$source_confidence)), ' | Last accepted refresh: ', phase17_html_escape(phase17_nl_date_label(metadata$last_refresh_at_utc)), ' | Model release: ', phase17_html_escape(phase17_public_scalar(metadata$model_release_id)), '</div><span id="dashboard-status" role="status" class="contract-labels">', phase17_html_escape(status_label), '</span></header><main class="nl-dashboard" data-route="', phase17_html_escape(route), '">',
     warning_html,
-    '<div class="hero nl-hero"><div class="metric nl-metric"><div class="label">Leagues</div><div class="value">', league_count, '</div><div class="note">', team_count, ' teams</div></div><div class="metric nl-metric"><div class="label">Groups</div><div class="value">', length(definitions), '</div><div class="note">Accepted group roster</div></div><div class="metric nl-metric"><div class="label">Fixtures</div><div class="value">', fixture_count, '</div><div class="note">', completed_count, ' completed</div></div><div class="metric nl-metric"><div class="label">Match forecasts</div><div class="value">', forecast_label, '</div><div class="note">Available / scheduled</div></div><div class="metric nl-metric"><div class="label">Aggregate outlook</div><div class="value">', outlook_label, '</div><div class="note">Rank probabilities</div></div></div>',
+    '<div class="hero nl-hero"><div class="metric nl-metric"><div class="label">Leagues</div><div class="value">', league_count, '</div><div class="note">', team_count, ' teams</div></div><div class="metric nl-metric"><div class="label">Groups</div><div class="value">', length(definitions), '</div><div class="note">Accepted group roster</div></div><div class="metric nl-metric"><div class="label">Fixtures</div><div class="value">', fixture_count, '</div><div class="note">', completed_count, ' completed</div></div><div class="metric nl-metric"><div class="label">Match forecasts</div><div class="value" data-nl-forecast-count>', forecast_label, '</div><div class="note">Available / scheduled</div></div><div class="metric nl-metric"><div class="label">Aggregate outlook</div><div class="value">', outlook_label, '</div><div class="note">Rank probabilities</div></div></div>',
+    phase17_nl_mc_precision_note(payload),
     '<nav class="tabs nl-tabs" aria-label="Dashboard sections">', tab_html, '</nav>',
     phase17_nl_filter_toolbar(payload, context),
     phase17_nl_render_groups(payload, context), phase17_nl_render_fixtures(payload, context), phase17_nl_render_results(payload, context), phase17_nl_render_outlook(payload, context), phase17_nl_render_euro_safety_net(payload, context), phase17_nl_render_tree(payload, context), phase17_nl_render_format(payload, context),
@@ -1565,6 +1709,23 @@ phase17_render_metadata <- function(metadata) {
                                                       phase17_display_value(metadata[[field]]), '</dd>'), character(1)), collapse = "")
 }
 
+# Pre-draw editions show which publication inputs are ready instead of
+# repeating the same inactive notice in every section.
+phase17_pre_draw_readiness <- function(metadata) {
+  value <- function(field) phase17_public_scalar(metadata[[field]])
+  step <- function(done, label, detail) paste0('<li><span class="', if (done) 'xg-ok">&#10003;' else 'xg-todo">&#9675;',
+    '</span><span>', phase17_html_escape(label), '</span><code>', phase17_html_escape(detail), '</code></li>')
+  paste0('<section id="readiness" class="panel xg-readiness"><h2>Forecast readiness</h2><p>',
+    phase17_html_escape(if (nzchar(value("forecast_readiness"))) value("forecast_readiness") else "Awaiting accepted official structure and fixtures"),
+    '. Forecasting starts automatically once every input below is accepted.</p><ul class="xg-check">',
+    step(nzchar(value("ruleset_version")), "Competition rules encoded", if (nzchar(value("ruleset_version"))) value("ruleset_version") else "pending"),
+    step(nzchar(value("model_release_id")), "Match model released", if (nzchar(value("model_release_id"))) value("model_release_id") else "pending"),
+    step(identical(value("source_status"), "accepted"), "Official source bundle accepted", if (nzchar(value("source_bundle_id"))) value("source_bundle_id") else "pending"),
+    step(FALSE, "Official group draw", "awaiting UEFA"),
+    step(FALSE, "Fixtures and kickoff times", "awaiting UEFA"),
+    '</ul></section>')
+}
+
 render_phase17_dashboard <- function(payload, route = NULL) {
   phase17_validate_payload(payload)
   metadata <- payload$metadata
@@ -1588,8 +1749,11 @@ render_phase17_dashboard <- function(payload, route = NULL) {
   context <- phase17_public_context(payload)
   sections <- paste(vapply(payload$sections, function(section) phase17_render_section(section, context), character(1)), collapse = "")
   payload_json <- phase17_json_script_escape(rawToChar(phase17_payload_bytes(payload)))
-  state_label <- if (identical(forecast, "available")) "Available" else if (identical(lifecycle, "pre_draw")) "Pre-draw" else "Refresh blocked"
-  paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+  pre_draw <- identical(lifecycle, "pre_draw")
+  state_label <- if (pre_draw) "Pre-draw" else paste(
+    if (identical(forecast, "available")) "Available" else "Refresh blocked",
+    tools::toTitleCase(gsub("_", " ", lifecycle)), sep = " - ")
+  paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">',
     '<title>', phase17_html_escape(title), '</title><style>',
     'body{font:14px/1.5 Arial,Helvetica,sans-serif;background:#f7f6f2;color:#222;margin:0}',
     'main{max-width:1120px;margin:0 auto;padding:24px}.panel,section,.filters{background:#fff;border:1px solid #d8d8d8;padding:16px;margin:12px 0}',
@@ -1604,14 +1768,16 @@ render_phase17_dashboard <- function(payload, route = NULL) {
     'dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px}dd{margin:0;overflow-wrap:anywhere}.credits{overflow-wrap:anywhere}',
     '@media(max-width:640px){main{padding:16px}h1{font-size:24px}.filters{display:grid;grid-template-columns:1fr}.filters label,.filters select{width:100%;box-sizing:border-box}nav{display:grid;grid-template-columns:1fr 1fr}.table-scroll{max-width:calc(100vw - 34px)}}',
     '@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}',
-    '</style></head><body><main data-route="', phase17_html_escape(route), '">',
+    '</style></head><body><main data-route="', phase17_html_escape(route), '" data-lifecycle="', phase17_html_escape(lifecycle), '">',
     '<header class="panel"><h1>', phase17_html_escape(title), '</h1><p id="dashboard-status" role="status">',
-    phase17_html_escape(state_label), ' - ', phase17_html_escape(tools::toTitleCase(gsub("_", " ", lifecycle))), '</p></header>', warning_html,
-    '<nav aria-label="Dashboard sections">', nav, '</nav>', phase17_render_filter_toolbar(payload), sections,
+    phase17_html_escape(state_label), '</p></header>', warning_html,
+    if (pre_draw) phase17_pre_draw_readiness(metadata) else "",
+    '<nav aria-label="Dashboard sections">', nav, '</nav>', if (!pre_draw) phase17_render_filter_toolbar(payload),
+    if (pre_draw) paste0('<div class="xg-pending"><h2>Sections that open after the draw</h2><div class="xg-pending-grid">', sections, '</div></div>') else sections,
     '<details id="source-lineage"><summary>Source, model, and refresh lineage</summary><dl>', phase17_render_metadata(metadata), '</dl></details>',
     '<details id="data-credits"><summary>Data credits</summary><div class="credits">', phase17_html_escape(phase17_canonical_json(payload$credits)), '</div></details>',
     '<script id="dashboard-data" type="application/json">', payload_json, '</script>',
-    '<script>(function(){const root=document;const ids=["filter-section","filter-league-group","filter-team","filter-matchday","filter-status"];const count=root.getElementById("filter-result-count");const sections=[...root.querySelectorAll("[data-section]")];function selected(id){const e=root.getElementById(id);return e?e.value:""}function apply(){const section=selected("filter-section"),group=selected("filter-league-group"),team=selected("filter-team"),day=selected("filter-matchday"),status=selected("filter-status");let visible=0;sections.forEach(s=>{const showSection=!section||s.dataset.section===section;s.hidden=!showSection;if(showSection){[...s.querySelectorAll("tbody tr")].forEach(row=>{const teams=(row.dataset.filterTeam||"").split("|");const show=(!group||row.dataset.filterGroup===group)&&(!team||teams.includes(team))&&(!day||row.dataset.filterMatchday===day)&&(!status||row.dataset.filterStatus===status);row.hidden=!show;if(show)visible++})}});count.textContent=visible?"Showing "+visible+" matching accepted row(s).":"No rows match the selected filters."}ids.forEach(id=>root.getElementById(id).addEventListener("change",apply));root.getElementById("clear-filters").addEventListener("click",()=>{ids.forEach(id=>root.getElementById(id).value="");apply()});apply()})();</script>',
+    '<script>(function(){const root=document;const ids=["filter-section","filter-league-group","filter-team","filter-matchday","filter-status"];const count=root.getElementById("filter-result-count");if(!count)return;const sections=[...root.querySelectorAll("[data-section]")];function selected(id){const e=root.getElementById(id);return e?e.value:""}function apply(){const section=selected("filter-section"),group=selected("filter-league-group"),team=selected("filter-team"),day=selected("filter-matchday"),status=selected("filter-status");let visible=0;sections.forEach(s=>{const showSection=!section||s.dataset.section===section;s.hidden=!showSection;if(showSection){[...s.querySelectorAll("tbody tr")].forEach(row=>{const teams=(row.dataset.filterTeam||"").split("|");const show=(!group||row.dataset.filterGroup===group)&&(!team||teams.includes(team))&&(!day||row.dataset.filterMatchday===day)&&(!status||row.dataset.filterStatus===status);row.hidden=!show;if(show)visible++})}});count.textContent=visible?"Showing "+visible+" matching accepted row(s).":"No rows match the selected filters."}ids.forEach(id=>root.getElementById(id).addEventListener("change",apply));root.getElementById("clear-filters").addEventListener("click",()=>{ids.forEach(id=>root.getElementById(id).value="");apply()});apply()})();</script>',
     '</main></body></html>')
 }
 

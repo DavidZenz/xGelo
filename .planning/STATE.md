@@ -4,8 +4,8 @@ milestone: v4.0
 milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 19
 current_phase_name: independent-club-forecast-authority
-status: executing
-stopped_at: Phase 20 context gathered
+status: blocked
+stopped_at: Approved normalization and production rerun complete. Elo calibration failed and the refit venue baseline was retained.
 last_updated: "2026-11-13T11:18:15Z"
 last_activity: 2026-11-13
 last_activity_desc: Repaired legacy Phase 13 regressions and isolated accepted-root recovery
@@ -46,10 +46,143 @@ including WC/global/releases and both scheduler plists, stayed unchanged. Recove
 baselines are in
 `.planning/operations/non-wc-workspace-root-2026-11-13-PLAN.md`.
 
-Phase: 19 (independent-club-forecast-authority) — EXECUTING
+On 7 November the owner accepted normalization/fold package 19943dc9…. The
+exact 77-file migration was installed with a backup and passed the installed
+normalization tests. Production readers verified 16,277 historical matches,
+26 folds and 104 byte-identical role sets. The existing review command applied
+the owner's package-bound decision and selected the ready production fold
+generation `club-folds-da91b492da31bc8ee4ad8ab6`.
+Evidence is in `logs/club-model-runs/20261107T102350Z-normalization/`.
+
+The production rerun completed in 33 minutes 13 seconds against accepted source
+`ucl-live-20261107104025`. Both fresh 26-fold passes produced the same execution
+hash. Fold metrics and gate reports matched the previous run byte for byte.
+Elo passed 23 of 24 promotion gates. Its fixed-bin calibration error delta was
+0.0261580183363702 against the 0.01 maximum. The controller refit and selected
+the venue baseline in `club-v2-722003eeacbcc4875c4fc8dd`. All seven release
+artifacts and 34 protected files passed independent hash verification. Public
+CL predictions remain unavailable because team-strength calibration failed.
+
+The latest three-dashboard batch is `phase21-525f8f17f35d0955184709aa`, public
+commit `20c877a9bb1086ea9b7896976343a53196f63b24`. Recovery run
+`20261107T103146Z-211cd77d` restored 40 exact dependencies in a new private
+workspace and reused the completed 7 November scheduled simulations. All ten
+installed NL outcome artifacts match the retained run, all 14 public files
+verified, and the refresh monitor reports healthy. Commit `74060f8` moves new
+staging workspaces out of system temporary storage.
+
+Active user goal (5 November): repair the shared non-WC refresh and public
+Nations League / CL / EURO dashboards. The complete acceptance ledger is
+`.planning/operations/non-wc-refresh-2026-11-05-PLAN.md`; formal milestone
+completion below is not inferred from implementation or fixture tests.
+The three public routes previously served batch phase21-7c5d428f81d9cc8f3c8d8fe8,
+commit6ba71fd708ff3eac69836a5e33fc6fb1ce2db1a1, verified03:45:41UTC6November.
+Code commitd04604f installs the compatible guarded CL publication/current-clock
+repairs. Restage24154d77 and publish-only8114e911 reused accepted numerical
+outputs; independent comparison proves only batch/page/freshness/derived-age
+metadata changed. Both genuine authority stages passed. All14HTTPS bytes match,
+Pages42158439510 succeeded and the connected GitHub check confirms14competition
+paths only. All12local/public desktop/mobile screenshots were viewed with clean
+DOM/network/console/lifecycle checks. The76-file immutable archive is
+logs/competition-refresh/browser-evidence/publication-integration-6ba71fd708ff/.
+All190runtime files stayed fixed during this transaction;4501club data/release
+files,34protected files and both LaunchAgents stayed byte-identical. Health is
+healthy/verified and the refresh lock is unheld. Source/projection dates below
+remain from the genuine scheduled computation; the new page time is03:42:39UTC.
+
+The genuine corrected scheduled input release is batch
+`phase21-4b26fbad383457fa09414ce3`, published by the actual ordinary03:00Vienna
+run `20261106T020002Z-6a4b8a15`, commit
+`59a3099ee231a70846ffe6465d77806436cd303c`. It started02:00:02UTC and finished
+03:12:53UTC6November. All14 HTTPS files matched; Pages push run42155042623
+succeeded and the connected GitHub check confirms exactly14 competition paths.
+All12 local/public desktop/mobile screenshots were viewed, matching the new
+embedded/fetched batch metadata and timestamps with no navigation, resource,
+console, overflow or lifecycle failures. The77-file byte-verified archive is
+logs/competition-refresh/browser-evidence/scheduled-corrected-59a3099ee231/.
+Health is healthy/verified with no problems. All187 runtime files and HEAD stayed
+fixed through the transaction; all34 protected files, public WC and its separate
+LaunchAgent stayed byte-identical. The earlier corrected manual release bb580182
+and its51-file archive remain historical evidence.
+
+Nations League is now synchronized end to end. Edition-local Elo replays all104
+accepted completed results for54 teams, preserving global/WC ratings and model
+releases. All52 forecasts cite actual October evidence; corrected probabilities
+differ from the old July inputs.
+All11 durable state rows are valid, and standings/form tables are populated.
+The corrected manual1k/10k simulations took243.194/2115.445seconds; the genuine
+scheduled stages took266.297/3390.636seconds with966events all resolved. Both
+1k and10k event-probability CSVs reproduce the corrected manual computation
+byte-for-byte under the unchanged result semantics and seed. Independent Python
+checks pass rating replay (max5e-12rounding),
+432 factual statistics, future coverage, probability/rank/stage mass, nesting
+and Wilson intervals. Worst95%pointwise sampling half-width0.979794pp; model
+and simultaneous uncertainty are excluded. New10k differs from old July-input
+10k on486events, max10.12pp; this proves synchronized recomputation, not accuracy.
+Current public source-as-of02:00:11, state/forecast generation02:01:28, real
+projection clock02:02:08 and current page generation03:42:39UTC.
+
+The first corrected run43260883 completed its validated outcomes then failed
+safely on a new validator's incorrect manifest-column expectation. The repair
+checks all seven real state-parent edges and simulation/source/clock bindings,
+including durable blank/null cells;64focused assertions and the actual retained
+bundle pass. Commit7637d1d records the fix. Guarded recovery0a4894f1 reused the
+complete sources/forecasts/10k output, passed staging/current authority and
+installed it; publish-onlybda3b9f8 then verified the public release. The failure
+remains recorded as failed. No probabilities or outcomes were rebound.
+
+The corrected ordinary calendar run is now verified end to end. Parent PID1,
+its actual matching-PID held lock and four live R workers were observed. Launchd
+records runs1/exit0 and its unchanged03:00 calendar; the lock is released. The
+run used system Python3.9.6 and discovered R4.6.2, with no manual dispatch or
+render-only shortcut. Its total elapsed time was72minutes51seconds. All installed
+input/factual/probability/precision checks passed independently. Earlier actual
+calendar223105Z-d54f2aca used old July inputs and remains historical only. The
+runtime/HEAD freeze for the corrected transaction has ended.
+
+CL has36clubs,72completed/72future fixtures and explicit disabled predictions.
+The corrected genuine26-fold evaluation retained venue release
+`club-v2-626fedd0dd54b8309923855e`; Elo23/24 gates pass but calibration
+delta0.026158 exceeds0.01. Tournament production remains incomplete/gated.
+The installed deterministic club-name repair preserves 407 raw mappings, 343
+club IDs, 16,277 match results and all 104 role sets across 26 folds. The CL current-roster scope
+fix is installed. Reader, lossless writer/final semantics, fixed runtime and
+persisted-outcome presentation/validator repairs are now installed after33cases/
+205assertions through normal test_dir, plus installed runtime/consumer83 and
+existing live-outcome/future-integration regression checks. These CL tests use code-only
+temporary roots; no source/model/fitting/production MC or owner decision changes.
+The original publication integration preserved all 16 R/club sources and 34
+protected files. CLI replay and targets remain private
+pending their exact post-normalization prerequisites. The private approved-mode
+scheduler package now
+pass111 operational cases on each Python runtime. A combined code-only future
+normalization/CLI/targets/runtime/consumer/clock overlay passes56cases/412assertions
+through ordinary test_dir, including the real14-node/14-edge scoped target run.
+The compatible publication/current-clock subset is now installed against actual
+main as12 exact files, without the private normalization/CLI/targets/scheduler
+overlays. Candidate and installed normal test_dir pass33cases/232assertions;
+all98operational cases pass on Python3.9.6 and3.15.2. The real read-only R
+publication validator accepts the current14-file batch. All18core dependencies,
+4501club data/release files,34protected files and14public files stayed identical.
+Publication integration details and exact
+installed hashes are in .planning/operations/cl-publication-integration-2026-11-06.md
+and cl-publication-installed-2026-11-06.json. The installed clock follow-through
+preserves current-time guards and repartitions fixtures after slow work.
+Genuine eligible validation, performance, final coordinated model/policy release
+and observed conditioning remain
+unfinished. No predictions or pending CL9 policy inventory are activated.
+
+EURO remains a truthful pre-draw placeholder with its actual August source
+timestamp. It cannot infer groups, schedules or predictions before accepted
+complete official inputs. All three public routes were rechecked HTTP200 at
+03:47UTC on6November, with all14 deployed bytes independently verified. Complete
+release evidence remains in
+`.planning/operations/non-wc-release-acceptance-2026-11-05.md`.
+
+Phase: 19 (independent-club-forecast-authority) — NORMALIZATION REPAIR VERIFIED; VENUE BASELINE RETAINED
 Plan: 10 of 10
-Status: Mechanics complete; production human_needed; Plans 01-10 complete
-Last activity: 2026-09-21 — Plan 10 aggregate adversarial gate complete; production remains human_needed and national regression awaits a pre-existing model artifact
+Status: Normalization and replacement folds are active. The production rerun reproduced the calibration failure and verified the refit venue release.
+Last activity: 2026-11-07 — Verified production evaluation, release selection and recovered public publication.
 
 Progress: [██████████] 100%
 
@@ -57,11 +190,11 @@ Progress: [██████████] 100%
 
 | Phase | Name | Requirements | Status |
 |-------|------|--------------|--------|
-| 18 | Club and UCL Source Contracts | 6 | Automated implementation verified (6/6); human evidence pending |
-| 19 | Independent Club Forecast Authority | 5 | In progress (10/10 plans; production gate pending) |
-| 20 | UCL Rules, State, and Tournament Outcomes | 9 | Not started |
-| 21 | N-Edition Dashboard and Atomic Publication | 5 | Not started |
-| 22 | Automated Refresh and Release Hardening | 4 | Not started |
+| 18 | Club and UCL Source Contracts | 6 | Accepted live and historical sources; audits passed (6/6) |
+| 19 | Independent Club Forecast Authority | 5 | Approved normalization and dual 26-fold rerun verified. Elo calibration failed and the refit venue baseline was retained. |
+| 20 | UCL Rules, State, and Tournament Outcomes | 9 | Mechanics under QA; genuine tournament production incomplete/gated |
+| 21 | N-Edition Dashboard and Atomic Publication | 5 | Three-route factual release published; full milestone verification pending |
+| 22 | Automated Refresh and Release Hardening | 4 | Corrected manual and ordinary scheduled publication verified; full CL milestone hardening remains gated |
 
 ## Performance Metrics
 
@@ -152,15 +285,18 @@ Progress: [██████████] 100%
 
 ### Pending Todos
 
-- Complete real provider terms/key acceptance for `football_data_org_v4`.
-- Approve real club identity mappings for the supported UCL edition.
-- Supply and approve pinned/licensed historical club sources before Phase 19 model training.
-- Complete the remaining fixture-backed Phase 19 evaluation/release mechanics while production authority stays fail-closed.
+- [2026-10-27 complete] Real `football_data_org_v4` acceptance and two atomic live UCL source promotions passed; approved current roster has 36 clubs and 144 league-phase fixtures.
+- [2026-10-27 complete] David Zenz approved the 36 current club mappings and league-phase counts; current registry and review evidence are generation-backed.
+- [2026-10-27 accepted] David approved the historical package: 16,277 distinct regulation results from 432 pinned snapshots across 59 season files; 407 evidence-bound identity entries, 343 clubs, all 36 current clubs covered in one component. Exact package SHA-256: `175d95264707e925b2213b26332070fd681399c1508875af110659cf4a3347f8`; genuine decision is stored in `data/club/identity_reviews/history-2026-10-27/accepted_owner_decision.json`.
+- [2026-10-27 complete implementation] Native historical parsing, first-observation source selection, prior-only production tuning/calibration/evaluation, reproducible refitting, release installation, live inference and club targets are wired and tested.
+- [2026-10-27 accepted] Canonical training generation `club-history-2026-10-27-b212f524034b31e7f0e1` passed every audit gate. Source, license, identity and lineage fractions are exactly 1.0; duplicate, score and temporal violation counts are zero.
+- [2026-10-27 accepted] David approved exact model-fold package `4ac073479fbcb71a4d913823ec7a279b0a061e7d4b8dbfbf8cdfc1772d50ef25`: 26 folds, 3,025 unique assessment matches, 104 explicit role sets (four disjoint roles per fold). Ready generation: `club-folds-867e300dccc09fa3f4f9d688`. Both fresh-process executions matched; every absolute gate passed. Release `club-v2-7aff9c991e39f1b1459a9418` retains the venue NB incumbent; Elo failed the frozen calibration gate.
+- [2026-10-27 owner decision] Require all 36 current clubs to have connected historical coverage before enabling any predictions; partial roster release is prohibited.
 
 ### Blockers/Concerns
 
 - Production automation is conditional on provider rights, retention, attribution, quota, schema, completeness, and freshness acceptance.
-- Historical club coverage and cross-league connectivity must be measured before production model promotion can run.
+- All 36 clubs now have connected accepted history. Elo promotion remains withheld by the predeclared calibration gate; the approved venue baseline is available.
 - Late UEFA tie-break evidence needs either a permitted source or an explicit unresolved-rank release tolerance.
 - Required Phase 12/14 regression gate is blocked by pre-existing missing outputs/releases/phase12-wc2026-incumbent-retained-v1/model/approved_model.rds; restore the genuine artifact before rerunning.
 
@@ -178,3 +314,7 @@ Progress: [██████████] 100%
 Last session: 2026-09-21T09:00:19.752Z
 Stopped at: Phase 20 context gathered
 Resume file: .planning/phases/20-ucl-rules-state-and-tournament-outcomes/20-CONTEXT.md
+
+2026-10-27 runtime follow-through: standard targets completed 14 targets (8 skipped) in 7m53s; club release and selector states are ready and reused the approved release. The standalone dashboard command passed: 90 forecasts, 36 clubs, 54 completed results, zero unavailable upcoming fixtures. Browser read-back verified the available forecast table and explicit venue-baseline disclosure. Cold rendering took 634 seconds from the information cutoff.
+
+CL pipeline task complete: historical inputs and exact folds are owner-approved, the source-backed immutable release is installed, normal targets reuse it, and the local dashboard has working match predictions. Tournament simulation/public three-edition publication remain separate milestone work.

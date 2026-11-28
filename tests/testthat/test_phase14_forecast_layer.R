@@ -794,6 +794,35 @@ test_that("batch forecast resolves release, features, and prediction exactly onc
   expect_equal(length(unique(result$forecasts$score_distribution_id)), 2L)
 })
 
+test_that("completed-only fixture batches retain their approved model cutoff", {
+  inputs <- phase14_forecast_tracer_release_inputs()
+  match <- phase14_forecast_tracer_match()
+  build <- function(matches, ...) phase14_build_fixture_forecasts(matches, phase14_forecast_tracer_registry(),
+    selector_path = inputs$selector_path, trusted_release_root = inputs$trusted_release_root,
+    elo_ratings = inputs$elo_ratings, national_team_xg_registry = inputs$national_team_xg_registry,
+    model_manifest_path = inputs$model_manifest_path, ...)
+  scheduled <- build(match)
+  match$match_status <- "completed"
+  match$source_status <- "FINISHED"
+  result <- build(match, predict_fn = function(...) stop("A completed fixture must never be forecast"))
+  expect_identical(result$fixture_status$suppression_reason, "status_ineligible")
+  expect_identical(result$fixture_status$model_data_cutoff, "2026-06-10")
+  expect_equal(nrow(result$forecasts), 0L)
+  refresh <- new.env(parent = environment())
+  sys.source(file.path(phase14_forecast_test_project_root, "scripts/refresh_nations_league_state.R"), refresh)
+  refresh$phase14_forecast_batch_status_columns <- phase14_forecast_batch_status_columns
+  refresh$phase14_state_bundle_attach_manifest <- function(candidate, ...) candidate
+  candidate <- refresh$phase14_refresh_nl_prepare_candidate(refresh, list(forecast = result, model_form = result$features$model_form))
+  for (table in c("forecasts", "forecast_top10")) {
+    path <- tempfile(fileext = ".csv")
+    utils::write.csv(candidate$forecast[[table]], path, row.names = FALSE)
+    restored <- utils::read.csv(path)
+    expect_identical(names(restored), names(scheduled[[table]]))
+    expect_equal(nrow(restored), 0L)
+  }
+  expect_identical(names(candidate$model_form), names(scheduled$features$model_form))
+})
+
 
 test_that("explicit support suppression preserves valid forecasts and never publishes invalid grids", {
   inputs <- phase14_forecast_tracer_release_inputs()

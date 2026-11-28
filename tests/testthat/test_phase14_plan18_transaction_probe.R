@@ -187,7 +187,22 @@ test_that("Plan 14-18 eleven-target transaction probe restores exact bytes", {
   )))
 })
 
-test_that("Phase 14 state validation allows only the registered outcomes sibling", {
+test_that("Nations League state permits the exact official leg forecast receipt", {
+  source_root <- file.path(phase14_plan18_test_root, "outputs/competition/uefa_nations_league_2026_27")
+  root <- tempfile("nl-state-with-official-legs-")
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  for (name in phase14_state_bundle_expected_inventory()) {
+    dir.create(dirname(file.path(root, name)), showWarnings = FALSE, recursive = TRUE)
+    expect_true(file.copy(file.path(source_root, name), file.path(root, name)))
+  }
+  dir.create(file.path(root, "official_leg_forecasts"))
+  writeLines("{}", file.path(root, "official_leg_forecasts/forecasts.json"))
+  expect_true(isTRUE(phase14_validate_competition_state_bundle(root)))
+  writeLines("{}", file.path(root, "official_leg_forecasts/extra.json"))
+  expect_error(phase14_validate_competition_state_bundle(root), "unexpected inventory artifact")
+})
+
+test_that("Phase 14 state validation allows only registered sibling artifacts", {
   output_root <- file.path(
     phase14_plan18_test_root,
     "outputs/competition/uefa_nations_league_2026_27"

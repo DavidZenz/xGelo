@@ -6,6 +6,8 @@ data/raw/transfermarkt/*.duckdb
 data/raw/transfermarkt/*.duckdb.wal
 data/competition/local_raw/
 data/club/local_raw/
+data/club/history_audits/native/
+outputs/club_model/production/checkpoints/
 outputs/dashboard_smoke*/
 outputs/dashboard_parallel_smoke/
 outputs/dashboard_precompute_smoke/
@@ -21,3 +23,49 @@ logs/
 # Reproducible generated datasets exceed GitHub's per-file limits.
 data/processed/goal_training_features_hybrid.csv
 outputs/benchmarks/rolling_tournaments/phase09-baselines-frozen/predictions/score_distributions.csv
+outputs/benchmarks/rolling_tournaments/phase10-statistical-challengers/predictions/score_distributions.csv
+outputs/benchmarks/rolling_tournaments/phase10-statistical-challengers/manifests/feature_coverage.csv
+
+# Recreated locally by the browser, Python, and planning tools.
+__pycache__/
+/.playwright-mcp/
+/.planning/research/.cache/
+/.planning/phases/*/.review-fix-recovery-pending.json
+
+# Staged inputs and previews have a separate accepted or published copy.
+/data/competition/candidates/ucl-live-*/
+/docs/phase17-renderer-candidate-*/
+/outputs/competition/ucl_2026_27/dashboard/
+/data/club/identity_reviews/proposed_historical_club_identities.csv
+/data/club/identity_reviews/proposed_historical_missing_current_clubs.csv
+
+# Historical UCL generations superseded by the November 28 source pointer.
+# Later generations stay visible so their pointers and payloads can be committed together.
+/data/competition/ucl_source_generations/*/ucl-refresh-2026110[567]*
+/data/competition/ucl_source_generations/*/ucl-refresh-2026111[3456]*
+
+# Provision this exact fitted binary on the refresh host. Its release manifest is tracked.
+/outputs/releases/phase14-open-nb-incumbent-calibrated-v1/model/approved_model.rds
+
+# One-off performance runs, superseded diagnostic reports, and preliminary reviews.
+/outputs/benchmarks/nl-precision-2026-11-05-*/
+/outputs/club_model/blocked/phase19-production-blocked.json
+/outputs/club_model/diagnostics/2026-11-05/*
+!/outputs/club_model/diagnostics/2026-11-05/before_after_production.json
+/data/competition/rules/reviews/ucl-tournament-joint-view-v1/
+/data/competition/rules/reviews/ucl-2026-27-draw-readiness-2026-11-05/
+
+# Local copies of completed investigations, patch rehearsals, and operator monitoring records.
+/.planning/debug/nl-dashboard-raw-placeholders.md
+/.planning/operations/pending-*
+/.planning/operations/cl-normalization-repair-2026-11-05/
+/.planning/operations/cl9-followthrough-2026-11-06/
+/.planning/operations/nl-state-integrity-audit-2026-11-05/
+/.planning/operations/cl-code-freeze-sha256.csv
+/.planning/operations/cl-integration-freeze-2026-11-05.md
+/.planning/operations/cl9-private-forecast-PLAN.md
+/.planning/operations/combined-queued-patch-check.json
+/.planning/operations/health-monitor-*-2026-11-05.json
+/.planning/operations/preserve_completed_refresh.py
+/.planning/operations/verify_queued_patches.py
+/.planning/operations/verify_browser_reports.py

@@ -17,7 +17,10 @@ phase17_validate_euro_bundle <- function(bundle) {
 
 phase17_payload_euro <- function(bundle, batch_id = "phase17-fixture-batch-v1") {
   phase17_validate_euro_bundle(bundle)
-  phase17_neutral_payload(bundle, phase17_section_ids(), batch_id = batch_id)
+  payload <- phase17_neutral_payload(bundle, phase17_section_ids(), batch_id = batch_id)
+  if (!is.null(bundle$official_draw_date))
+    payload$metadata$official_draw_date <- as.character(bundle$official_draw_date)
+  payload
 }
 
 phase17_build_euro_payload <- phase17_payload_euro

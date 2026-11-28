@@ -1,0 +1,9 @@
+{
+  "schema_version": "phase19-club-fold-protocol-pointer-v1",
+  "hash_encoding_version": "phase18-canonical-v2",
+  "authority_mode": "production",
+  "fixture_authority": false,
+  "generation_id": "club-folds-da91b492da31bc8ee4ad8ab6",
+  "protocol_state_sha256": "52d4245b717089fdc2711611fb6da3a933528426e34efba5fc9a6a9bb5828437",
+  "pointer_sha256": "e9314b08daa7afbc61e67a8ae759f8d0ba1a3e0ae4453ac33afe92f44256f390"
+}

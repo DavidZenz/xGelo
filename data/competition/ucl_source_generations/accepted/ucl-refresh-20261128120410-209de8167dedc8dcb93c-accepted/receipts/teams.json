@@ -1,0 +1,11 @@
+{
+  "schema_version": "phase18-ucl-raw-receipt-v1",
+  "resource": "teams",
+  "bundle_id": "ucl-live-20261128120343",
+  "raw_retained": false,
+  "bytes": 140025,
+  "raw_sha256": "29d673a2428fcefd7a4fadd9f0d66222e0a708ae138fc6443ee98a5d3b11d314",
+  "aggregate_raw_sha256": "52a4f06ab0fe9b32dc283aee9f682eaaf7a93daa9b1817141d42d658c4b0f298",
+  "canonical_content_sha256": "0ec6355429a0907ed9ff3b597500a4371d5b47e9a8273c9bc0aca28393a578ee",
+  "schema_fingerprint_sha256": "b0a38b516970668616235c9cf7cd905e10b1271d68db21bfb2f6874f65875eed"
+}

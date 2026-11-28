@@ -81,6 +81,26 @@ test_that("history schemas and pins are exact and fail closed", {
   expect_error(phase18_validate_history_sources(unsafe), class = "unsafe_history_source_path")
 })
 
+test_that("raw source namespaces prevent cross-repository filename collisions", {
+  phase18_history_test_load()
+  root <- tempfile("history-namespaces-"); dir.create(root)
+  on.exit(unlink(root, recursive = TRUE))
+  source <- phase18_history_test_source()
+  source$relative_path <- "2025-26/1-bundesliga.txt"
+  target <- file.path(root, source$source_id, source$commit_sha, source$relative_path)
+  dir.create(dirname(target), recursive = TRUE)
+  writeLines("pinned source bytes", target)
+  source$bytes <- as.character(file.info(target)$size)
+  source$raw_sha256 <- digest::digest(file = target, algo = "sha256", serialize = FALSE)
+  source$row_sha256 <- phase18_history_row_sha256(source)
+  expect_identical(phase18_verify_history_source_file(source, root), normalizePath(target))
+  wrong <- file.path(root, source$relative_path); dir.create(dirname(wrong), recursive = TRUE)
+  writeLines("other repository's same path", wrong)
+  expect_identical(phase18_verify_history_source_file(source, root), normalizePath(target))
+  writeLines("changed scoped bytes", target)
+  expect_error(phase18_verify_history_source_file(source, root), class = "history_source_hash_mismatch")
+})
+
 test_that("date-only evidence uses next-day UTC and strict prior-information cutoff", {
   phase18_history_test_load()
   phase18_history_test_require("phase18_normalize_club_history")
@@ -251,15 +271,29 @@ test_that("semantic duplicates and pending source review are auditable but block
   expect_match(blocked$corpus_manifest$blocked_reasons, "license_fraction")
 })
 
-test_that("declared production panel is five seasons by six source families and stays blocked", {
+test_that("production inventory is pending or binds its exact accepted owner package", {
   phase18_history_test_load()
   inventory <- phase18_history_read_csv(file.path(phase18_history_test_root, "data/club/history_sources.csv"))
-  expect_equal(nrow(inventory), 30L)
-  expect_setequal(unique(inventory$season_id), c("2021-22", "2022-23", "2023-24", "2024-25", "2025-26"))
-  expect_equal(length(unique(inventory$repository_url)), 6L)
-  expect_true(all(inventory$source_status == "blocked_pending_review"))
   expect_true(all(!grepl("(^|/)(main|master|HEAD)($|/)", inventory$commit_sha)))
   expect_silent(phase18_validate_history_sources(inventory))
+  if (!any(inventory$source_status == "active")) {
+    expect_true(all(inventory$source_status == "blocked_pending_review"))
+  } else {
+    root <- file.path(phase18_history_test_root, "data/club/identity_reviews/history-2026-10-27")
+    decision <- jsonlite::fromJSON(file.path(root, "accepted_owner_decision.json"))
+    expect_identical(decision$decision, "accepted")
+    expect_identical(decision$review_manifest_sha256,
+      digest::digest(file = file.path(root, "review_manifest.json"), algo = "sha256", serialize = FALSE))
+    expected <- phase18_history_read_csv(file.path(root, "proposed_history_sources.csv"))
+    fields <- c("source_id", "repository_url", "commit_sha", "commit_utc", "relative_path",
+      "competition_id", "season_id", "raw_sha256", "bytes", "license_sha256", "expected_completed_matches")
+    expect_identical(phase18_history_canonical_table(inventory[fields], "source_id"),
+      phase18_history_canonical_table(expected[fields], "source_id"))
+    expect_true(all(inventory$source_status == "active"))
+    expect_true(all(inventory$coverage_reviewed_by == decision$reviewer))
+    expect_true(all(inventory$license_reviewed_by == decision$reviewer))
+    expect_true(all(inventory$coverage_reviewed_at_utc == decision$reviewed_at_utc))
+  }
 })
 
 test_that("blocked audits publish complete generations without claiming accepted state", {

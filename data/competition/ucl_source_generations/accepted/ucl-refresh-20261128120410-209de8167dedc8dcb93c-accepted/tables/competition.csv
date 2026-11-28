@@ -1,0 +1,2 @@
+"schema_version","hash_encoding_version","edition_id","provider_id","provider_competition_id","provider_season_id","code","name","type","start_date","end_date","current_matchday","last_updated_utc","source_raw_sha256","row_sha256"
+"phase18-fd-competition-v2","phase18-canonical-v2","ucl_2026_27","football_data_org_v4","2001","2557","CL","UEFA Champions League","CUP","2026-09-08","2027-01-27",6,"2026-05-31T11:41:29Z","22b7a7418007a3e6ec74855ba459afff990134b897c01dd60c6703d88adb4712","1a97c73d66c27cb7da47a23ffda2ee26bce8ea4abe4fd22212fd55ed31b2fbba"

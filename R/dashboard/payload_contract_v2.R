@@ -160,6 +160,8 @@ phase21_payload_from_bundle <- function(bundle, registry_row = NULL, batch_id = 
   payload <- list(schema_version = phase21_dashboard_schema_version, edition_id = edition_id,
                   metadata = metadata, sections = sections,
                   credits = bundle$credits %||% list(source_name = "UEFA", source_url = "https://www.uefa.com/", license = "Official competition source"))
+  if (edition_id == "uefa_nations_league_2026_27" && !is.null(artifacts$nl_stage_forecasts))
+    payload$nl_stage_forecasts <- phase21_rows(artifacts$nl_stage_forecasts)
   phase21_validate_payload(payload)
   payload
 }
@@ -183,6 +185,7 @@ phase21_normalize_phase17_payload <- function(payload, registry_row = NULL, batc
   names(sections) <- phase21_section_ids()
   result <- list(schema_version = phase21_dashboard_schema_version, edition_id = edition_id,
                  metadata = metadata, sections = sections, credits = payload$credits %||% list())
+  if (!is.null(payload$nl_stage_forecasts)) result$nl_stage_forecasts <- payload$nl_stage_forecasts
   phase21_validate_payload(result)
   result
 }

@@ -43,12 +43,14 @@ phase15_nl_source_if_missing("R/competition/source_contracts.R", "phase13_source
 phase15_nl_source_if_missing("R/competition/publication_hashes.R", "phase13_publication_write_csv")
 phase15_nl_source_if_missing("R/competition/forecast_layer.R", "phase14_build_fixture_forecasts")
 phase15_nl_source_file("R/competition/form.R")
+phase15_nl_source_if_missing("R/competition/nl_forecast_inputs.R", "nl_elo_validate_accepted_state")
 phase15_nl_source_file("R/competition/match_state.R")
 phase15_nl_source_if_missing("R/competition/state_bundle.R", "phase14_build_competition_state_candidate")
 phase15_nl_source_if_missing("R/competition/uefa_nations_league_rules.R", "uefa_nl_2026_27_rules")
 phase15_nl_source_if_missing("R/competition/uefa_nations_league_rule_inputs.R", "phase15_nl_read_rule_inputs")
 phase15_nl_source_if_missing("R/competition/standings.R", "phase14_compute_standings")
 phase15_nl_source_if_missing("R/competition/uefa_nations_league_simulation.R", "uefa_nl_run_simulation")
+phase15_nl_source_if_missing("R/competition/nl_simulation_precision.R", "uefa_nl_mc_precision")
 phase15_nl_source_if_missing("R/competition/uefa_nations_league_adapter.R", "phase14_uefa_nl_validate_response")
 phase15_nl_source_if_missing("R/competition/uefa_nations_league_outcomes.R", "phase15_build_nl_outcomes_candidate")
 
@@ -69,12 +71,21 @@ phase15_nl_default_workers <- function() {
   value
 }
 
+phase15_nl_default_simulations <- function() {
+  value <- Sys.getenv("XGELO_NL_SIMULATIONS", "10000")
+  count <- suppressWarnings(as.integer(value))
+  if (is.na(count) || count < 1L || !identical(as.character(count), value))
+    phase15_nl_fail("XGELO_NL_SIMULATIONS must be a positive integer.")
+  count
+}
+
 phase15_nl_parse_args <- function(args = commandArgs(trailingOnly = TRUE)) {
   options <- list(
     edition_id = NULL,
-    simulations = 1000L,
+    simulations = phase15_nl_default_simulations(),
     seed = 15017L,
     workers = phase15_nl_default_workers(),
+    precision_report_dir = NULL,
     dry_run = FALSE,
     replay_check = FALSE,
     write = FALSE,
@@ -100,11 +111,11 @@ phase15_nl_parse_args <- function(args = commandArgs(trailingOnly = TRUE)) {
       index <- index + 1L
       next
     }
-    if (grepl("^--(edition-id|simulations|seed|workers)=", argument)) {
+    if (grepl("^--(edition-id|simulations|seed|workers|precision-report-dir)=", argument)) {
       parts <- strsplit(argument, "=", fixed = TRUE)[[1L]]
       option <- parts[[1L]]
       value <- paste(parts[-1L], collapse = "=")
-    } else if (argument %in% c("--edition-id", "--simulations", "--seed", "--workers")) {
+    } else if (argument %in% c("--edition-id", "--simulations", "--seed", "--workers", "--precision-report-dir")) {
       if (index == length(args)) {
         phase15_nl_fail(sprintf("Option %s requires one value.", argument))
       }
@@ -135,6 +146,9 @@ phase15_nl_parse_args <- function(args = commandArgs(trailingOnly = TRUE)) {
         phase15_nl_fail("--workers must be a positive integer.")
       }
       options$workers <- parsed
+    } else if (identical(option, "--precision-report-dir")) {
+      if (!startsWith(value, "/")) phase15_nl_fail("--precision-report-dir must be an absolute path.")
+      options$precision_report_dir <- value
     }
     index <- index + 1L
   }
@@ -162,6 +176,8 @@ phase15_nl_parse_args <- function(args = commandArgs(trailingOnly = TRUE)) {
   } else {
     "dry-run"
   }
+  if (!is.null(options$precision_report_dir) && !identical(options$mode, "write"))
+    phase15_nl_fail("--precision-report-dir requires --write so the selected simulation is published once.")
   options
 }
 
@@ -173,9 +189,11 @@ phase15_nl_cli_usage <- function() {
     "--edition-id uefa_nations_league_2026_27 [options]",
     "",
     "Options:",
-    "  --simulations N   Positive simulation count (default: 1000)",
+    "  --simulations N   Simulation count (default: XGELO_NL_SIMULATIONS or 10000)",
+    "                    Publication requires 95% pointwise MC precision within +/-1 percentage point",
     "  --seed N          Non-negative deterministic seed (default: 15017)",
     "  --workers N       Parallel simulation workers (default: XGELO_NL_WORKERS or 1)",
+    "  --precision-report-dir PATH  Absolute private report directory; compare 1000 to the selected production count once",
     "  --dry-run         Validate and build in memory (default mode)",
     "  --replay-check    Validate normal, reversed, and repeated replays",
     "  --write           Atomically publish the registered ten-file bundle",
@@ -228,12 +246,9 @@ phase15_nl_default_inputs <- function(
   names(raw_paths) <- required_resources
   raw_hashes <- vapply(raw_paths, phase15_nl_read_raw_hash, character(1L))
 
-  fixture_payload <- jsonlite::fromJSON(
-    paste(readLines(raw_paths[["fixtures"]], warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
-    simplifyVector = FALSE
-  )
-  phase14_uefa_nl_validate_response(fixture_payload)
-  adapted <- phase14_uefa_nl_adapt_response(fixture_payload)
+  fixture_path <- raw_paths[["fixtures"]]
+  fixture_bytes <- readBin(fixture_path, "raw", n = file.info(fixture_path)$size)
+  adapted <- phase14_uefa_nl_adapt_response(phase14_uefa_nl_decode_raw(fixture_bytes))
   if (!identical(names(adapted$resources), required_resources)) {
     phase15_nl_fail("The Phase 13 adapter returned an unexpected resource contract.")
   }
@@ -243,6 +258,8 @@ phase15_nl_default_inputs <- function(
     project_root = project_root,
     edition_id = edition_id
   )
+  local_elo <- nl_elo_validate_accepted_state(project_root, source, state_bundle,
+    unique(utils::read.csv(file.path(project_root, "data/competition/registries/team_identity.csv"), stringsAsFactors = FALSE)[c("team_id", "canonical_name")]))
   topology_base <- uefa_nl_build_topology(
     groups = source$groups,
     fixtures = source$fixtures,
@@ -268,6 +285,7 @@ phase15_nl_default_inputs <- function(
     raw_hashes = raw_hashes,
     stage_capture = stage_capture,
     state_bundle = state_bundle,
+    local_elo = local_elo,
     rule_inputs = rule_inputs,
     topology = topology,
     rules = uefa_nl_2026_27_rules()
@@ -419,9 +437,12 @@ phase15_nl_knockout_forecast_handoff <- function(loaded) {
     phase15_nl_fail("Knockout forecast handoff requires loaded Nations League inputs.")
   }
   state <- loaded$state_bundle
+  if (!is.list(loaded$local_elo) || !is.data.frame(loaded$local_elo$ratings))
+    phase15_nl_fail("Knockout forecast handoff requires validated local Elo inputs.")
   cache_key <- paste(
     phase15_nl_text(state$state_manifest_sha256, ""),
     phase15_nl_text(state$model_release_id, ""),
+    phase15_nl_text(loaded$generated_at_utc, ""),
     uefa_nl_ruleset_sha256(loaded$rules),
     sep = "::"
   )
@@ -474,7 +495,9 @@ phase15_nl_knockout_forecast_handoff <- function(loaded) {
     national_team_xg_registry = file.path(loaded$project_root, "data/competition/registries/national_team_xg_sources.csv"),
     edition_registry = file.path(loaded$project_root, "data/competition/registries/competition_editions.csv"),
     edition_lifecycle_state = "scheduled",
-    invalid_score_support = "suppress"
+    invalid_score_support = "suppress",
+    elo_ratings = loaded$local_elo$ratings,
+    generated_at_utc = loaded$generated_at_utc
   )
   if (!is.data.frame(generated$forecasts) || any(!generated$forecasts$fixture_id %in% pairs$fixture_id) ||
       !is.data.frame(generated$fixture_status) || nrow(generated$fixture_status) != nrow(pairs) ||
@@ -485,6 +508,7 @@ phase15_nl_knockout_forecast_handoff <- function(loaded) {
     phase15_nl_fail("Nations League knockout forecast status does not cover every pairing.")
   }
 
+  nl_elo_validate_forecast_evidence(loaded$local_elo, generated$forecasts, pairs)
   base_forecasts <- generated$forecasts
   base_forecasts$home_team_id <- pairs$home_team_id[match(base_forecasts$fixture_id, pairs$fixture_id)]
   base_forecasts$away_team_id <- pairs$away_team_id[match(base_forecasts$fixture_id, pairs$fixture_id)]
@@ -525,8 +549,9 @@ phase15_nl_knockout_forecast_handoff <- function(loaded) {
   stage_status$participant_slot_away <- contexts$participant_slot_away
 
   league_forecasts <- phase15_nl_forecast_handoff(state)
-  league_forecasts$stage_id <- "league_phase"
-  league_forecasts$leg_number <- if ("leg_number" %in% names(league_forecasts)) league_forecasts$leg_number else NA_integer_
+  league_forecasts$stage_id <- rep("league_phase", nrow(league_forecasts))
+  if (!"leg_number" %in% names(league_forecasts))
+    league_forecasts$leg_number <- rep(NA_integer_, nrow(league_forecasts))
   league_forecasts$participant_slot_home <- if ("participant_slot_home" %in% names(league_forecasts)) league_forecasts$participant_slot_home else league_forecasts$home_team_id
   league_forecasts$participant_slot_away <- if ("participant_slot_away" %in% names(league_forecasts)) league_forecasts$participant_slot_away else league_forecasts$away_team_id
   league_status <- as.data.frame(state$forecast_status, stringsAsFactors = FALSE, check.names = FALSE)
@@ -587,13 +612,13 @@ phase15_nl_attach_stage_capture_lineage <- function(candidate, stage_capture) {
   candidate
 }
 
-phase15_nl_build_candidate <- function(loaded, options, source_override = loaded$source) {
+phase15_nl_simulation_inputs <- function(loaded, options, source_override = loaded$source) {
   state_bundle <- loaded$state_bundle
   knockout_handoff <- phase15_nl_knockout_forecast_handoff(loaded)
   forecasts <- knockout_handoff$forecasts
   forecast_status <- knockout_handoff$forecast_status
   score_distributions <- knockout_handoff$score_distributions
-  simulation <- uefa_nl_run_simulation(
+  list(
     canonical_matches = state_bundle$canonical_matches,
     completed_results = source_override$results,
     forecast_status = forecast_status,
@@ -613,6 +638,12 @@ phase15_nl_build_candidate <- function(loaded, options, source_override = loaded
     official_stage_slots = loaded$stage_capture$stage_capture,
     cutoff_utc = max(as.character(loaded$source$manifest$accepted_at_utc))
   )
+}
+
+phase15_nl_build_candidate <- function(loaded, options, source_override = loaded$source, simulation_override = NULL) {
+  state_bundle <- loaded$state_bundle
+  simulation <- if (is.null(simulation_override)) do.call(uefa_nl_run_simulation,
+    phase15_nl_simulation_inputs(loaded, options, source_override)) else simulation_override
   candidate <- phase15_build_nl_outcomes_candidate(
     simulation = simulation,
     rules = loaded$rules,
@@ -621,7 +652,7 @@ phase15_nl_build_candidate <- function(loaded, options, source_override = loaded
     stage_capture = loaded$stage_capture,
     state_bundle = state_bundle,
     project_root = loaded$project_root,
-    generated_at_utc = NULL,
+    generated_at_utc = loaded$generated_at_utc,
     rule_inputs = loaded$rule_inputs
   )
   candidate <- phase15_nl_attach_stage_capture_lineage(candidate, loaded$stage_capture)
@@ -760,13 +791,15 @@ phase15_nl_rng_restore <- function(snapshot) {
 
 phase15_build_nl_outcomes_main <- function(
     args = commandArgs(trailingOnly = TRUE),
-    project_root = phase15_nl_project_root
+    project_root = phase15_nl_project_root,
+    generated_at_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 ) {
   options <- phase15_nl_parse_args(args)
   if (isTRUE(options$help)) {
     return(list(help = TRUE, usage = phase15_nl_cli_usage(), durable_mutation = FALSE))
   }
   project_root <- normalizePath(project_root, mustWork = TRUE)
+  if (isTRUE(options$write)) uefa_nl_mc_require_publication(options$simulations)
   rng_before <- phase15_nl_rng_snapshot()
   on.exit(phase15_nl_rng_restore(rng_before), add = TRUE)
 
@@ -774,13 +807,23 @@ phase15_build_nl_outcomes_main <- function(
     edition_id = options$edition_id,
     project_root = project_root
   )
-  normal <- phase15_nl_build_candidate(loaded, options)
+  nl_elo_time(generated_at_utc)
+  loaded$generated_at_utc <- as.character(generated_at_utc)
+  precision_run <- NULL
+  if (!is.null(options$precision_report_dir)) {
+    phase15_nl_source_if_missing("scripts/benchmark_nl_precision.R", "nl_benchmark_run_for_publication")
+    inputs <- phase15_nl_simulation_inputs(loaded, options)
+    precision_run <- nl_benchmark_run_for_publication(inputs, options$precision_report_dir)
+  }
+  normal <- phase15_nl_build_candidate(loaded, options,
+    simulation_override = if (!is.null(precision_run)) precision_run$simulation else NULL)
   result <- list(
     edition_id = options$edition_id,
     mode = options$mode,
     simulations = options$simulations,
     seed = options$seed,
     workers = options$workers,
+    monte_carlo_precision = uefa_nl_mc_precision(options$simulations),
     candidate = normal$candidate,
     simulation = normal$simulation,
     validation = TRUE,
@@ -789,6 +832,10 @@ phase15_build_nl_outcomes_main <- function(
     state_manifest_sha256 = loaded$state_bundle$state_manifest_sha256,
     stage_capture_lineage = normal$candidate$stage_capture_lineage
   )
+  if (!is.null(precision_run)) {
+    result$precision_report <- precision_run$report
+    result$precision_report_dir <- options$precision_report_dir
+  }
 
   if (identical(options$mode, "replay")) {
     reversed <- phase15_nl_build_candidate(phase15_nl_reverse_inputs(loaded), options)
@@ -823,12 +870,20 @@ phase15_nl_print_result <- function(result) {
   cat(sprintf("simulations=%d\n", result$simulations))
   cat(sprintf("seed=%d\n", result$seed))
   cat(sprintf("workers=%d\n", result$workers %||% 1L))
+  precision <- result$monte_carlo_precision
+  if (is.list(precision)) {
+    cat(sprintf("mc_precision_status=%s\n", precision$status))
+    cat(sprintf("mc_confidence=%.2f\n", precision$confidence))
+    cat(sprintf("mc_worst_case_half_width_pp=%.6f\n", 100 * precision$worst_case_half_width))
+    cat("mc_coverage_scope=pointwise_sampling_only\n")
+  }
   cat(sprintf("artifact_count=%d\n", length(result$candidate$artifacts)))
   cat(sprintf("validation=%s\n", if (isTRUE(result$validation)) "TRUE" else "FALSE"))
   cat(sprintf("durable_mutation=%s\n", if (isTRUE(result$durable_mutation)) "TRUE" else "FALSE"))
   if (isTRUE(result$replay_verified)) {
     cat("replay_verified=TRUE\n")
   }
+  if (!is.null(result$precision_report_dir)) cat(sprintf("precision_report_dir=%s\n", result$precision_report_dir))
   if (!is.null(result$written)) {
     cat(sprintf("written_root=%s\n", result$written$output_root))
   }
