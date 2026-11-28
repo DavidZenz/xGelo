@@ -71,6 +71,15 @@ production Monte Carlo run within one refresh. Measured runtime depends on
 the machine and simultaneous work; consult that run's report rather than
 estimating completion from a small smoke test.
 
+The outcomes builders stream league simulation traces into checkpoints under
+the ignored `data/cache/simulation-runs/` directory. For a resumable CLI run,
+pass `--run-dir <private-path>`, then repeat the command with `--resume`. Keep
+the same inputs, seed, simulation count and `--chunk-size`. The worker count
+can change on resume. For Champions League, set `--information-cutoff-utc`
+explicitly so the command reuses the same cutoff. A resumed Champions League
+run reuses the league simulation and recomputes the subsequent knockout
+projection when its inputs are complete.
+
 Nations League ratings are rebuilt locally for this edition from pre-edition
 national Elo seeds and accepted completed NL results, under the existing Elo
 policy. Global national ratings and WC artifacts are not rewritten. The state

@@ -3,15 +3,16 @@
 #' Phase 14 owns forecast construction.  This module consumes that immutable
 #' handoff and applies only Nations League outcome rules to it.
 
+uefa_nl_simulation_code_root <- function() {
+  if (exists("phase15_nl_project_root", mode = "character")) return(phase15_nl_project_root)
+  if (exists("uefa_nl_rules_project_root", mode = "function")) return(uefa_nl_rules_project_root("."))
+  normalizePath(".", winslash = "/", mustWork = TRUE)
+}
+
 uefa_nl_simulation_source_if_missing <- function(relative_path, symbols) {
   missing <- symbols[!vapply(symbols, exists, logical(1), mode = "function")]
   if (!length(missing)) return(invisible(TRUE))
-  root <- if (exists("uefa_nl_rules_project_root", mode = "function")) {
-    uefa_nl_rules_project_root(".")
-  } else {
-    normalizePath(".", winslash = "/", mustWork = TRUE)
-  }
-  path <- file.path(root, relative_path)
+  path <- file.path(uefa_nl_simulation_code_root(), relative_path)
   if (!file.exists(path)) stop("Nations League simulation dependency is missing: ", relative_path, call. = FALSE)
   sys.source(path, envir = .GlobalEnv)
   missing <- symbols[!vapply(symbols, exists, logical(1), mode = "function")]
@@ -31,6 +32,12 @@ uefa_nl_simulation_source_if_missing(
   "R/competition/uefa_euro_priority.R",
   c("uefa_euro_priority_capture", "uefa_euro_priority_aggregate")
 )
+uefa_nl_simulation_source_if_missing("R/common/simulation_execution.R", c("simulation_execute", "simulation_execute_stream"))
+uefa_nl_simulation_source_if_missing("R/competition/uefa_nations_league_streaming.R", "uefa_nl_stream_reducer")
+uefa_nl_simulation_source_if_missing("R/competition/uefa_nations_league_numeric.R", "uefa_nl_sim_prepare_numeric_groups")
+uefa_nl_simulation_source_if_missing("R/competition/uefa_nations_league_paths.R", "uefa_nl_sim_prepare_paths")
+uefa_nl_simulation_source_if_missing("R/competition/uefa_nations_league_canonical.R", "uefa_nl_sim_prepare_canonical")
+uefa_nl_simulation_source_if_missing("R/competition/uefa_nations_league_transition_selector.R", "uefa_nl_sim_prepare_transition_selector")
 
 uefa_nl_sim_null_coalesce <- function(left, right) {
   if (is.null(left) || !length(left)) right else left
@@ -2353,13 +2360,285 @@ uefa_nl_sim_metadata_row <- function(metadata, input_hashes, canonical_input_has
   output
 }
 
+# A private environment per run keeps prepared data out of accepted artifacts.
+# Public sampling functions still validate arbitrary caller-provided rows.
+uefa_nl_sim_prepare_runtime <- function(matches, forecasts, status, scores, cutoff,
+                                      projection_run_id, draw_policy_id) {
+  runtime <- new.env(parent = environment(uefa_nl_sim_iteration))
+  module <- environment(uefa_nl_sim_iteration)
+  symbols <- ls(module, all.names = TRUE)
+  symbols <- symbols[grepl("^uefa_nl_", symbols)]
+  for (name in symbols) {
+    value <- get(name, envir = module)
+    if (is.function(value)) {
+      if (identical(environment(value), module)) environment(value) <- runtime
+      assign(name, value, envir = runtime)
+    }
+  }
+  # Hash identical canonical column vectors without allocating a data frame
+  # for every row. These functions exist only in this run's private namespace.
+  scalar <- if (exists("phase13_source_canonical_scalar", mode = "function")) phase13_source_canonical_scalar else uefa_nl_rules_scalar
+  columns <- function(data) lapply(data, function(column) vapply(column, scalar, character(1)))
+  row_text <- function(data, separator) {
+    cols <- columns(data)
+    if (!nrow(data)) return(character())
+    do.call(paste, c(cols, list(sep = separator)))
+  }
+  runtime$uefa_nl_rules_row_sha256 <- function(data, hash_col = "row_sha256") {
+    text <- row_text(data[, setdiff(names(data), hash_col), drop = FALSE], "|")
+    vapply(text, digest::digest, character(1), algo = "sha256", serialize = FALSE, USE.NAMES = FALSE)
+  }
+  has_phase13 <- exists("phase13_canonical_sha256", mode = "function")
+  runtime$uefa_nl_rules_canonical_sha256 <- function(data, key = NULL) {
+    if (is.null(key)) key <- names(data)[[1L]]
+    if (!has_phase13) data <- data[, sort(names(data)), drop = FALSE]
+    order_args <- columns(data[key])
+    if (nrow(data)) data <- data[do.call(order, c(order_args, list(na.last = TRUE, method = "radix"))), , drop = FALSE]
+    digest::digest(paste(c(paste(names(data), collapse = "\x1f"), row_text(data, "\x1f")), collapse = "\x1e"), algo = "sha256", serialize = FALSE)
+  }
+  original_rules_hash <- uefa_nl_ruleset_sha256
+  fixed_rules <- NULL; fixed_hash <- NULL
+  runtime$uefa_nl_ruleset_sha256 <- function(rules = uefa_nl_2026_27_rules(), topology = NULL) {
+    if (!is.null(topology)) return(original_rules_hash(rules, topology))
+    if (is.null(fixed_rules) || !identical(rules, fixed_rules)) { fixed_rules <<- rules; fixed_hash <<- original_rules_hash(rules) }
+    fixed_hash
+  }
+  prepared_matches <- uefa_nl_sim_prepare_iteration_matches(matches, cutoff)
+  runtime$uefa_nl_sim_prepare_iteration_matches <- function(matches, cutoff_utc) prepared_matches
+  find_original <- uefa_nl_sim_find_forecast
+  find_cache <- new.env(parent = emptyenv())
+  pair_index <- if (all(c("stage_id", "home_team_id", "away_team_id") %in% names(forecasts))) {
+    split(seq_len(nrow(forecasts)), paste(forecasts$stage_id, forecasts$home_team_id,
+                                        forecasts$away_team_id, sep = "\x1f"))
+  } else NULL
+  runtime$uefa_nl_sim_find_forecast <- function(forecasts, status, stage_id,
+      home_team_id = NULL, away_team_id = NULL, fixture_id = NULL, leg_number = NULL,
+      participant_slot_home = NULL, participant_slot_away = NULL) {
+    query <- list(stage_id, home_team_id, away_team_id, fixture_id, leg_number,
+                  participant_slot_home, participant_slot_away)
+    key <- digest::digest(query, algo = "sha256")
+    if (!exists(key, envir = find_cache, inherits = FALSE)) {
+      candidate <- forecasts
+      if (!is.null(fixture_id) && length(fixture_id) && !is.na(fixture_id) && nzchar(fixture_id)) {
+        candidate <- forecasts[which(forecasts$fixture_id == fixture_id), , drop = FALSE]
+      } else if (!is.null(pair_index) && !is.null(home_team_id) && !is.null(away_team_id)) {
+        ids <- pair_index[[paste(uefa_nl_rank_final_stage_id(stage_id), home_team_id, away_team_id, sep = "\x1f")]]
+        candidate <- forecasts[ids %||% integer(), , drop = FALSE]
+      }
+      selected_status <- status[which(status$fixture_id %in% candidate$fixture_id), , drop = FALSE]
+      value <- find_original(candidate, selected_status, stage_id, home_team_id, away_team_id,
+        fixture_id, leg_number, participant_slot_home, participant_slot_away)
+      assign(key, list(value), envir = find_cache)
+    }
+    get(key, envir = find_cache, inherits = FALSE)[[1L]]
+  }
+  grid_original <- uefa_nl_sim_fixture_grid
+  grid_cache <- new.env(parent = emptyenv())
+  runtime$uefa_nl_sim_fixture_grid <- function(score_distributions, forecast_row) {
+    key <- as.character(forecast_row$fixture_id[[1L]])
+    if (!exists(key, envir = grid_cache, inherits = FALSE)) {
+      assign(key, list(grid_original(score_distributions, forecast_row)), envir = grid_cache)
+    }
+    get(key, envir = grid_cache, inherits = FALSE)[[1L]]
+  }
+  plans <- new.env(parent = emptyenv())
+  # Lazy plans are scoped to this run and persist within each worker.
+  prepare_plan <- function(row, grid) {
+    template <- uefa_nl_sample_stage_match(row, grid, seed = 0L)
+    probabilities <- uefa_nl_sim_probability_vector(row)
+    conditioned <- uefa_nl_condition_score_distribution(grid, calibrated_probabilities = probabilities)
+    list(template = template, probabilities = probabilities,
+         indexes = split(seq_len(nrow(conditioned)), conditioned$outcome_class),
+         home = conditioned$home_goals, away = conditioned$away_goals,
+         conditional = conditioned$conditional_probability)
+  }
+  runtime$uefa_nl_sample_stage_match <- function(forecast, score_distribution, seed = NULL,
+      stage_id = "league_phase", stage_status = "projected", projection_run_id = "", draw_policy_id = "") {
+    id <- as.character(forecast$fixture_id[[1L]])
+    if (!exists(id, envir = plans, inherits = FALSE)) assign(id, prepare_plan(forecast, score_distribution), envir = plans)
+    plan <- get(id, envir = plans, inherits = FALSE)
+    if (inherits(plan, "error")) stop(conditionMessage(plan), call. = FALSE)
+    uefa_nl_sim_with_seed(seed, function() {
+      # Preserve both sample() calls and their original ordering exactly.
+      outcome <- sample(c("home", "draw", "away"), 1L, replace = TRUE, prob = plan$probabilities)
+      indexes <- plan$indexes[[outcome]]
+      chosen <- sample(indexes, 1L, prob = plan$conditional[indexes])
+      result <- unclass(plan$template)
+      for (field in c("home_goals", "regulation_home_goals", "final_home_goals")) result[[field]] <- as.integer(plan$home[[chosen]])
+      for (field in c("away_goals", "regulation_away_goals", "final_away_goals")) result[[field]] <- as.integer(plan$away[[chosen]])
+      result$outcome_class <- outcome
+      result$outcome_probability <- plan$probabilities[[outcome]]
+      result$scoreline_conditional_probability <- plan$conditional[[chosen]]
+      result$stage_id <- as.character(stage_id); result$stage_status <- as.character(stage_status)
+      result$projection_run_id <- as.character(projection_run_id); result$draw_policy_id <- as.character(draw_policy_id)
+      attributes(result) <- attributes(plan$template)
+      result
+    })
+  }
+  forecast_match_original <- runtime$uefa_nl_sim_forecast_match_row
+  runtime$uefa_nl_sim_forecast_match_row <- function(
+      forecasts, status, score_distributions, stage_id, home_team_id, away_team_id,
+      leg_number = 1L, fixture_id = NULL, participant_slot_home = NULL,
+      participant_slot_away = NULL, seed = NULL, projection_run_id = "", draw_policy_id = "") {
+    if (length(home_team_id) != 1L || length(away_team_id) != 1L || length(leg_number) != 1L ||
+        length(participant_slot_home) > 1L || length(participant_slot_away) > 1L) {
+      return(forecast_match_original(forecasts, status, score_distributions, stage_id,
+        home_team_id, away_team_id, leg_number, fixture_id, participant_slot_home,
+        participant_slot_away, seed, projection_run_id, draw_policy_id))
+    }
+    forecast <- runtime$uefa_nl_sim_find_forecast(forecasts, status, stage_id = stage_id,
+      home_team_id = home_team_id, away_team_id = away_team_id, fixture_id = fixture_id,
+      leg_number = leg_number, participant_slot_home = participant_slot_home,
+      participant_slot_away = participant_slot_away)
+    if (is.null(forecast)) return(NULL)
+    grid <- runtime$uefa_nl_sim_fixture_grid(score_distributions, forecast)
+    if (is.null(grid)) return(NULL)
+    sampled <- runtime$uefa_nl_sample_stage_match(forecast, grid, seed = seed,
+      stage_id = stage_id, stage_status = "projected", projection_run_id = projection_run_id,
+      draw_policy_id = draw_policy_id)
+    output_attributes <- attributes(sampled)
+    sampled <- unclass(sampled)
+    sampled$leg_number <- as.integer(leg_number)
+    sampled$participant_slot_home <- as.character(participant_slot_home %||% home_team_id)
+    sampled$participant_slot_away <- as.character(participant_slot_away %||% away_team_id)
+    sampled$home_team_id <- as.character(home_team_id)
+    sampled$away_team_id <- as.character(away_team_id)
+    sampled$fixture_id <- as.character(forecast$fixture_id[[1L]])
+    sampled$match_id <- sampled$fixture_id
+    attributes(sampled) <- output_attributes
+    sampled
+  }
+  # League fixtures, eligibility, suppression and output schema are fixed for
+  # this run. Build them once; the hot loop only replaces sampled numeric data.
+  league_template <- runtime$uefa_nl_sim_sample_league_matches(matches, status,
+    forecasts, scores, NULL, 0L, projection_run_id, draw_policy_id, cutoff)
+  league_plans <- lapply(which(league_template$fixture_rows$forecast_status == "available" &
+      !is.na(league_template$fixture_rows$outcome_class)), function(record) {
+    id <- as.character(league_template$fixture_rows$fixture_id[[record]])
+    list(id = id, record = record, index = match(id, matches$fixture_id),
+         sampler = get(id, envir = plans, inherits = FALSE))
+  })
+  runtime$uefa_nl_sim_sample_league_matches <- function(matches, forecast_status,
+      forecasts, score_distributions, rules, seed, projection_run_id, draw_policy_id,
+      cutoff_utc, iteration = 1L, prepared_matches = NULL) {
+    output <- league_template
+    match_columns <- unclass(output$matches)
+    fixture_columns <- unclass(output$fixture_rows)
+    for (plan in league_plans) {
+      sampled <- uefa_nl_sim_with_seed(uefa_nl_sim_seed_for(seed, fixture = plan$id,
+          stage = "league_phase", iteration = iteration), function() {
+        outcome <- sample(c("home", "draw", "away"), 1L, replace = TRUE, prob = plan$sampler$probabilities)
+        indexes <- plan$sampler$indexes[[outcome]]
+        chosen <- sample(indexes, 1L, prob = plan$sampler$conditional[indexes])
+        list(home = as.integer(plan$sampler$home[[chosen]]), away = as.integer(plan$sampler$away[[chosen]]),
+             outcome = outcome, probability = plan$sampler$probabilities[[outcome]],
+             conditional = plan$sampler$conditional[[chosen]])
+      })
+      for (field in intersect(c("home_goals", "regulation_home_goals", "final_home_goals"), names(match_columns))) match_columns[[field]][[plan$index]] <- sampled$home
+      for (field in intersect(c("away_goals", "regulation_away_goals", "final_away_goals"), names(match_columns))) match_columns[[field]][[plan$index]] <- sampled$away
+      for (field in intersect(c("outcome_class", "outcome_probability", "scoreline_conditional_probability"), names(match_columns))) {
+        value <- switch(field, outcome_class = sampled$outcome, outcome_probability = sampled$probability,
+                        scoreline_conditional_probability = sampled$conditional)
+        match_columns[[field]][[plan$index]] <- value
+      }
+      fixture_columns$outcome_class[[plan$record]] <- sampled$outcome
+      fixture_columns$outcome_probability[[plan$record]] <- sampled$probability
+    }
+    attributes(match_columns) <- attributes(league_template$matches)
+    attributes(fixture_columns) <- attributes(league_template$fixture_rows)
+    output$matches <- match_columns
+    output$fixture_rows <- fixture_columns
+    output
+  }
+  # Group reducer preparation is installed below once the immutable roster and
+  # rules are available. It uses the same Article 15/19 ranking functions.
+  uefa_nl_sim_prepare_canonical(runtime)
+}
+
+uefa_nl_sim_prepare_group_reducer <- function(runtime, matches, groups, rules, source, cutoff) {
+  scope <- environment()
+  parent.env(scope) <- runtime
+  definitions <- lapply(sort(unique(as.character(groups$group_id)), method = "radix"), function(id) {
+    group <- groups[groups$group_id == id, , drop = FALSE]
+    ids <- which(matches$stage_id == "league_phase" & matches$group_id == id)
+    rows <- matches[ids, , drop = FALSE]
+    base <- phase14_compute_standings(rows, edition_id = rules$edition_id,
+      group_id = id, state_cutoff_utc = cutoff, source_bundle_id = source,
+      team_ids = as.character(group$team_id))
+    list(id = id, indexes = ids, group = group, template = base,
+         discipline = group[, intersect(c("team_id", "discipline_points"), names(group)), drop = FALSE],
+         access = group[, intersect(c("team_id", "access_list_position"), names(group)), drop = FALSE])
+  })
+  runtime$uefa_nl_sim_build_league_state <- function(matches, groups, rules, source_bundle_id, cutoff_utc,
+                                                    group_state_cache = NULL, group_contexts = NULL) {
+    rankings <- list()
+    league_matches <- matches[matches$stage_id == "league_phase", , drop = FALSE]
+    for (definition in definitions) {
+      rows <- matches[definition$indexes, , drop = FALSE]
+      snapshot <- definition$template
+      eligible <- rows$counts_for_standings
+      home <- as.character(rows$home_team_id); away <- as.character(rows$away_team_id)
+      hg <- as.numeric(rows$final_home_goals); ag <- as.numeric(rows$final_away_goals)
+      metrics <- vapply(snapshot$team_id, function(team) {
+        h <- which(eligible & home == team); a <- which(eligible & away == team)
+        gf <- c(hg[h], ag[a]); ga <- c(ag[h], hg[a])
+        wins <- sum(gf > ga); draws <- sum(gf == ga)
+        as.integer(c(length(gf), wins, draws, sum(gf < ga), sum(gf), sum(ga), sum(gf) - sum(ga), 3L * wins + draws))
+      }, integer(8L))
+      fields <- c("played", "wins", "draws", "losses", "goals_for", "goals_against", "goal_difference", "points")
+      for (index in seq_along(fields)) snapshot[[fields[[index]]]] <- metrics[index, ]
+      provisional <- order(-snapshot$points, -snapshot$goal_difference, -snapshot$goals_for, -snapshot$wins, snapshot$team_id)
+      snapshot$computed_rank[provisional] <- seq_len(nrow(snapshot))
+      snapshot <- phase14_standings_order(snapshot)
+      fields_hash <- setdiff(names(snapshot), c("row_sha256", "table_sha256"))
+      hash_columns <- lapply(snapshot[fields_hash], phase14_standings_hash_column)
+      header <- paste(fields_hash, collapse = "\x1f")
+      text <- do.call(paste, c(hash_columns, list(sep = "\x1f")))
+      snapshot$row_sha256 <- vapply(paste(header, text, sep = "\x1e"), digest::digest,
+        character(1), algo = "sha256", serialize = FALSE, USE.NAMES = FALSE)
+      sort_fields <- intersect(c(phase14_standings_snapshot_key_fields(), "team_id", "computed_rank"), names(snapshot))
+      order_args <- lapply(snapshot[sort_fields], phase14_standings_hash_column)
+      ordering <- do.call(order, c(order_args, list(na.last = TRUE)))
+      table_hash <- digest::digest(paste(c(header, text[ordering]), collapse = "\x1e"), algo = "sha256", serialize = FALSE)
+      snapshot$table_sha256 <- rep(table_hash, nrow(snapshot))
+      preflight <- uefa_nl_rank_preflight(snapshot, rows, definition$discipline, definition$access, definition$id, rules)
+      if (length(preflight$missing)) {
+        ranking <- uefa_nl_blocked_ordering_result(snapshot, preflight$missing, rules, definition$id)
+      } else {
+        # Reuse arithmetic instead of calling the full universal reducer twice.
+        snapshot$ordering_status <- "ruleset_adapter"
+        snapshot$ruleset_adapter_id <- "uefa_nl_article15_v2"
+        ranking <- uefa_nl_rank_group(snapshot, rows, definition$discipline, definition$access, rules, definition$id)
+      }
+      ranking$league <- as.character(definition$group$league[[1L]])
+      ranking$league_id <- as.character(definition$group$league[[1L]])
+      rankings[[definition$id]] <- ranking
+    }
+    individual <- uefa_nl_rank_individual_league(rankings, league_matches, rules)
+    list(group_rankings = rankings, individual = individual,
+         interim = uefa_nl_rank_interim_overall(individual, rules))
+  }
+  uefa_nl_sim_prepare_numeric_groups(runtime, matches, groups, rules, source, cutoff)
+}
+
 uefa_nl_run_simulation <- function(
     canonical_matches, completed_results = NULL, forecast_status, forecasts,
     score_distributions, groups, rules = uefa_nl_2026_27_rules(), simulation_count = 1000L,
     seed = 15017L, workers = 1L, source_bundle_id, source_bundle_sha256, model_release_id,
     model_lineage = list(), state_manifest_sha256, euro_playoff_eligibility = NULL,
-    official_stage_slots = NULL, cutoff_utc = NULL) {
+    official_stage_slots = NULL, cutoff_utc = NULL, batch_size = 256L, progress = NULL,
+    execution_mode = c("memory", "stream"), run_dir = NULL, resume = FALSE, chunk_size = 256L) {
+  execution_mode <- match.arg(execution_mode)
+  # Builders source this module into a private namespace. Bind streaming
+  # helpers to the same namespace instead of assuming .GlobalEnv owns it.
+  scope <- environment()
+  helper_env <- environment(uefa_nl_stream_reducer)
+  for (name in ls(envir = helper_env, pattern = "^uefa_nl_stream_")) {
+    value <- get(name, envir = helper_env)
+    if (is.function(value)) { environment(value) <- scope; assign(name, value, envir = scope) }
+  }
   count <- uefa_nl_sim_normalize_count(simulation_count)
+  if (execution_mode == "stream" && count > 100000L) stop("Streaming supports at most 100000 simulations", call. = FALSE)
   worker_count <- uefa_nl_sim_normalize_workers(workers, count)
   simulation_seed <- uefa_nl_sim_normalize_seed(seed)
   source_bundle_id <- uefa_nl_sim_scalar_text(source_bundle_id, "source_bundle_id")
@@ -2407,50 +2686,72 @@ uefa_nl_run_simulation <- function(
     model_release_id = model_release_id, model_lineage = model_lineage,
     state_manifest_sha256 = state_manifest_sha256, cutoff_utc = cutoff_utc
   )
-  # Runtime-only indexes are attached after canonical input hashing. They do
-  # not alter accepted data, output identity, or per-iteration random streams.
-  attr(normalized_status, "uefa_nl_fixture_rows") <- stats::setNames(seq_len(nrow(normalized_status)), normalized_status$fixture_id)
-  if (nrow(normalized_forecasts)) {
-    attr(normalized_forecasts, "uefa_nl_sampling_cache") <- new.env(parent = emptyenv())
-    attr(normalized_forecasts, "uefa_nl_lookup_cache") <- new.env(parent = emptyenv())
-    attr(normalized_forecasts, "uefa_nl_fixture_rows") <- stats::setNames(seq_len(nrow(normalized_forecasts)), normalized_forecasts$fixture_id)
-    pair_fields <- c("stage_id", "home_team_id", "away_team_id")
-    if (all(pair_fields %in% names(normalized_forecasts)) && !anyNA(normalized_forecasts[pair_fields])) {
-      pair_keys <- do.call(paste, c(normalized_forecasts[pair_fields], sep = "\x1f"))
-      attr(normalized_forecasts, "uefa_nl_pair_rows") <- split(seq_len(nrow(normalized_forecasts)), pair_keys)
-    }
-  }
-  prepared_matches <- uefa_nl_sim_prepare_iteration_matches(normalized_matches, cutoff_utc)
-  group_contexts <- uefa_nl_sim_prepare_group_contexts(prepared_matches, normalized_groups, rules, source_bundle_id, cutoff_utc)
-  group_state_cache <- new.env(parent = emptyenv())
+  runtime <- uefa_nl_sim_prepare_runtime(normalized_matches, normalized_forecasts,
+    normalized_status, normalized_scores, cutoff_utc, projection$projection_run_id,
+    projection$draw_policy_id)
+  runtime <- uefa_nl_sim_prepare_group_reducer(runtime, normalized_matches,
+    normalized_groups, rules, source_bundle_id, cutoff_utc)
+  runtime <- uefa_nl_sim_prepare_paths(runtime, rules, normalized_slots)
+  runtime <- uefa_nl_sim_prepare_transition_selector(runtime, rules)
+  stream_metadata <- uefa_nl_stream_prepare_metadata(count, metadata)
+  # The helpers above are scoped to this invocation. All immutable metadata is
+  # prepared once; ranking-stage metadata added later does not change it.
+  uefa_nl_stream_metadata <- function(data, count, metadata) stream_metadata(data)
   uefa_nl_sim_with_seed(simulation_seed, function() {
     run_iteration <- function(iteration) {
       iter_seed <- uefa_nl_sim_seed_for(simulation_seed, iteration = iteration)
-      result <- uefa_nl_sim_iteration(
+      value <- runtime$uefa_nl_sim_iteration(
         iteration, normalized_matches, normalized_groups, normalized_status, normalized_forecasts, normalized_scores,
         rules, iter_seed, source_bundle_id, normalized_slots, euro_playoff_eligibility,
-        cutoff_utc, projection$projection_run_id, projection$draw_policy_id, prepared_matches = prepared_matches,
-        group_state_cache = group_state_cache, group_contexts = group_contexts
+        cutoff_utc, projection$projection_run_id, projection$draw_policy_id
       )
-      # These construction objects are not consumed by any output reducer.
-      # Keep the full iteration API for diagnostics, but do not retain or send
-      # duplicate universal snapshots and match tables for 10,000 iterations.
-      result$matches <- NULL
-      result$state$states <- NULL
-      result$interim <- NULL
-      result$transition_slots <- NULL
-      result
+      if (execution_mode == "stream") attr(value, "nl_stream_capture") <- uefa_nl_stream_capture(value)
+      value
     }
-    iterations <- if (worker_count > 1L && count > 1L) {
-      parallel::mclapply(
-        seq_len(count), run_iteration,
-        mc.cores = worker_count,
-        mc.preschedule = TRUE,
-        mc.set.seed = FALSE
-      )
-    } else {
-      lapply(seq_len(count), run_iteration)
+    if (execution_mode == "stream") {
+      code <- simulation_repository_identity(uefa_nl_simulation_code_root())
+      store <- simulation_execute_stream(count, run_iteration, uefa_nl_stream_reducer(),
+        list(inputs = raw_input_hashes, canonical = canonical_input_hashes, metadata = metadata, code = code),
+        run_dir, workers = worker_count, chunk_size = chunk_size, resume = resume, progress = progress, batch_size = batch_size,
+        trace = function(value) c(value[c("stage_slots", "stage_matches", "stage_resolutions")],
+          list(mean_records = uefa_nl_stream_mean_records(value))), auxiliary_fields = "mean_records")
+      statistics <- store$statistics
+      statistics$exact_means <- simulation_exact_trace_means(store)
+      projected_standings <- uefa_nl_stream_standings(statistics, count, metadata, normalized_groups, normalized_matches)
+      projected_rankings <- uefa_nl_stream_rankings(statistics, count, metadata)
+      metadata$ranking_stages <- sort(unique(as.character(projected_rankings$ranking_stage)), method = "radix")
+      metadata$final_ranking_stages <- sort(unique(as.character(projected_rankings$ranking_stage[as.character(projected_rankings$ranking_scope) == "final_overall"])), method = "radix")
+      transition_outcomes <- uefa_nl_stream_transitions(statistics, count, metadata)
+      team_paths <- uefa_nl_stream_paths(statistics, count, metadata, normalized_groups)
+      euro_priority_queue <- uefa_nl_stream_metadata(uefa_nl_stream_euro(statistics, normalized_groups, count), count, metadata)
+      euro_priority_queue$cutoff_utc <- cutoff_utc
+      fixture_outcomes <- uefa_nl_stream_fixtures(statistics, normalized_matches, normalized_status, normalized_forecasts, count, metadata)
+      output_tables <- list(projected_standings = projected_standings, projected_rankings = projected_rankings,
+        transition_outcomes = transition_outcomes, team_path_probabilities = team_paths,
+        euro_priority_queue = euro_priority_queue, fixture_forecast_form = fixture_outcomes, outcome_probabilities = fixture_outcomes)
+      output_hashes <- lapply(output_tables, uefa_nl_sim_hash_data)
+      trace_fields <- c("stage_slots", "stage_matches", "stage_resolutions")
+      trace_hashes <- simulation_trace_nl_hashes(store, trace_fields,
+        function(frame) uefa_nl_stream_metadata(frame, count, metadata), uefa_nl_sim_hash_column)
+      # Retain the legacy list order: it is part of the metadata serialization.
+      output_hashes <- c(output_hashes, as.list(trace_hashes))
+      refs <- setNames(lapply(trace_fields, function(field) simulation_trace_reference(store, field)), trace_fields)
+      result <- c(output_tables[c("projected_standings", "projected_rankings")], refs,
+        output_tables[c("transition_outcomes", "team_path_probabilities", "euro_priority_queue", "fixture_forecast_form", "outcome_probabilities")],
+        list(simulation_metadata = uefa_nl_sim_metadata_row(metadata, raw_input_hashes, canonical_input_hashes, output_hashes),
+          input_hashes = raw_input_hashes, canonical_input_hashes = canonical_input_hashes,
+          output_hashes = output_hashes, metadata = metadata))
+      attr(result, "trace_store") <- store
+      attr(result, "stage_slot_summary") <- uefa_nl_stream_metadata(uefa_nl_stream_modal_slots(statistics), count, metadata)
+      return(structure(result, class = c("uefa_nl_simulation_stream", "list")))
     }
+    iterations <- simulation_execute(count, run_iteration, workers = worker_count,
+      batch_size = batch_size, progress = progress, compact = function(value) {
+        # These duplicated construction records are not consumed by reducers.
+        value$matches <- NULL; value$interim <- NULL; value$transition_slots <- NULL
+        value$state$states <- NULL
+        value
+      })
     fixture_captures <- uefa_nl_sim_bind_rows(lapply(iterations, `[[`, "fixture_rows"))
     projected_standings <- uefa_nl_sim_aggregate_standings(iterations, count, metadata, groups = normalized_groups, canonical_matches = normalized_matches)
     ranking_captures <- uefa_nl_sim_bind_rows(lapply(iterations, uefa_nl_sim_rank_capture))
@@ -2495,4 +2796,20 @@ uefa_nl_run_simulation <- function(
       metadata = metadata
     )
   })
+}
+
+
+uefa_nl_materialize_simulation <- function(simulation) {
+  if (!inherits(simulation, "uefa_nl_simulation_stream")) return(simulation)
+  for (field in c("stage_slots", "stage_matches", "stage_resolutions")) {
+    simulation[[field]] <- simulation_trace_table(simulation[[field]],
+      function(frame) {
+        metadata <- simulation$metadata
+        uefa_nl_sim_add_metadata(frame, metadata$edition_id, metadata$projection_run_id,
+          simulation$simulation_metadata$simulation_count[[1L]], metadata$simulation_seed,
+          metadata$rules, metadata$source_bundle_id, metadata$source_bundle_sha256, metadata$model_release_id)
+      })
+  }
+  attributes(simulation) <- list(names = names(simulation))
+  simulation
 }

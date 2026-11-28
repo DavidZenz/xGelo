@@ -666,7 +666,7 @@ ucl_future_projection_artifacts <- function(projection) {
 
 # Derive every score-defined Article18 criterion from the complete accepted
 # schedule plus this iteration's scores. No provider rank or ID tiebreak is used.
-ucl_future_complete_score_ranking <- function(state, graph, rules, context) {
+ucl_future_complete_score_ranking <- function(state, graph, rules, context, article18 = ucl_apply_article18) {
   fixtures <- graph$fixtures; clubs <- sort(as.character(graph$clubs$club_id),method="radix")
   if (length(clubs)!=36L || nrow(fixtures)!=144L || any(!.ucl_sim_status_completed(fixtures$match_status))) .ucl_future_abort("league_score_evidence_incomplete")
   home <- as.character(fixtures$home_club_id); away <- as.character(fixtures$away_club_id)
@@ -703,7 +703,7 @@ ucl_future_complete_score_ranking <- function(state, graph, rules, context) {
   # Genuine accepted discipline, if present in the factual standings, remains
   # factual. Future scores never manufacture cards or overwrite observed values.
   if ("disciplinary_points" %in% names(prior)) metrics$disciplinary_points <- as.numeric(prior$disciplinary_points[match(clubs,prior_ids)])
-  ranking <- ucl_apply_article18(metrics,matches=fixtures,rules=rules)
+  ranking <- article18(metrics,matches=fixtures,rules=rules)
   ranking$source_bundle_id <- graph$source_bundle_id
   ranking$ranking_scope <- "counterfactual_complete_league"
   ranking$observed_source_eligible <- FALSE; ranking$training_eligible <- FALSE

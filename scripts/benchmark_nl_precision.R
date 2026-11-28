@@ -61,7 +61,8 @@ nl_benchmark_run_for_publication <- function(inputs, output,
     jsonlite::write_json(value, temporary, auto_unbox = TRUE, pretty = TRUE, digits = 17, na = "null")
     if (!file.rename(temporary, target)) stop("Cannot install production precision report", call. = FALSE)
   }
-  frozen <- inputs; frozen$simulation_count <- NULL
+  frozen <- inputs[setdiff(names(inputs), c("simulation_count", "progress", "batch_size",
+    "execution_mode", "run_dir", "resume", "chunk_size"))]
   report <- list(schema_version = "nl-production-precision-benchmark-v1",
     source_bundle_id = inputs$source_bundle_id, source_bundle_sha256 = inputs$source_bundle_sha256,
     state_manifest_sha256 = inputs$state_manifest_sha256, cutoff_utc = inputs$cutoff_utc,
@@ -73,6 +74,9 @@ nl_benchmark_run_for_publication <- function(inputs, output,
   for (count in c(1000L, as.integer(selected))) {
     cat(sprintf("NL_PRECISION simulations=%d workers=%d start\n", count, inputs$workers))
     args <- inputs; args$simulation_count <- count
+    if (count != selected && identical(args$execution_mode, "stream")) {
+      args$run_dir <- paste0(args$run_dir, "-pilot")
+    }
     timing <- system.time(result <- do.call(simulate, args))
     events <- nl_benchmark_metrics(result)
     audit <- nl_benchmark_probability_audit(result)

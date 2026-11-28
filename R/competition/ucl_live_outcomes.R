@@ -203,7 +203,10 @@ ucl_live_validate_result <- function(result) {
   identical(binding, result$.binding_sha256)
 }
 
-ucl20_build_live_outcomes <- function(simulations = 1000L, seed = 20260921L, information_cutoff_utc = NULL, write = FALSE) {
+ucl20_build_live_outcomes <- function(simulations = 1000L, seed = 20260921L, information_cutoff_utc = NULL,
+                                       write = FALSE, workers = 4L, batch_size = 256L,
+                                       progress = NULL, execution_mode = "memory", run_dir = NULL,
+                                       resume = FALSE, chunk_size = 256L) {
   cutoff <- .ucl_out_validate_cutoff(information_cutoff_utc)
   if (!isTRUE(cutoff$valid)) return(.ucl_live_result(cutoff$reason))
   if (length(simulations) != 1L || !is.finite(simulations) || simulations < 1 || simulations != floor(simulations) ||
@@ -230,8 +233,15 @@ ucl20_build_live_outcomes <- function(simulations = 1000L, seed = 20260921L, inf
   if (!identical(state$status, "ready")) return(.ucl_live_result(state$reason_code, cutoff$value))
   raw_draw <- current$accepted$draw_artifact
   draw <- .ucl_resolve_trusted_draw_artifact(raw_draw, rules, state$graph$source_bundle_id)
+  if (identical(execution_mode, "stream") && is.null(run_dir)) {
+    cache <- file.path(.ucl_sim_canonical_env$project_root, "data/cache/simulation-runs")
+    dir.create(cache, recursive = TRUE, showWarnings = FALSE)
+    run_dir <- tempfile("cl-", tmpdir = cache)
+  }
   simulation <- ucl_run_simulation(state, ledger, simulations, seed, rules, draw,
-    information_cutoff_utc = cutoff$value, draw_authority_mode = "production", future_context = future_context)
+    information_cutoff_utc = cutoff$value, draw_authority_mode = "production", future_context = future_context,
+    workers = workers, batch_size = batch_size, progress = progress, execution_mode = execution_mode,
+    run_dir = run_dir, resume = resume, chunk_size = chunk_size)
   if (identical(simulation$status, "blocked")) return(.ucl_live_result(simulation$reason, cutoff$value))
   candidate <- ucl_validate_outcome_candidate(list(state = state, ledger = ledger, simulation = simulation), rules, cutoff$value)
   reason <- if (!isTRUE(candidate$valid)) candidate$failures else if (!isTRUE(candidate$production_eligible)) {

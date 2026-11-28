@@ -40,6 +40,16 @@ test_that("real league simulation feeds dynamic knockout engine and strict outco
   expect_false(candidate$production_eligible)
   expect_true(all(!candidate$artifacts$outcomes_manifest$production_eligible))
 
+  checkpoint <- tempfile("cl-future-league-")
+  on.exit(unlink(checkpoint, recursive = TRUE), add = TRUE)
+  streamed_args <- list(state = state, ledger = ledger, simulations = 1L, seed = 20260921L,
+    rules = rules, information_cutoff_utc = cutoff, future_context = context, future_slots = slots,
+    execution_mode = "stream", run_dir = checkpoint, chunk_size = 1L)
+  expect_identical(do.call(ucl_run_simulation, streamed_args), simulation)
+  expect_identical(do.call(ucl_run_simulation, c(streamed_args, list(resume = TRUE))), simulation)
+  streamed_args$future_context$club_coefficients[1L] <- 1000
+  expect_error(do.call(ucl_run_simulation, c(streamed_args, list(resume = TRUE))), "fingerprint mismatch")
+
   # A result in a later snapshot cannot make the historical simulation complete.
   later_graph <- phase20_test_completed_fixture_graph(graph, home_goals = 10L, away_goals = 0L)
   later_state <- ucl_build_state(later_graph, rules = rules, state_cutoff_utc = cutoff)

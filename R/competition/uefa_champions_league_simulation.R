@@ -8,11 +8,17 @@
 # module (for example, an isolated fixture harness).
 .ucl_sim_canonical_env <- local({
   env <- new.env(parent = baseenv())
-  root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+  root <- if (exists(".ucl_sim_source_root", inherits = TRUE)) .ucl_sim_source_root else getwd()
+  root <- normalizePath(root, winslash = "/", mustWork = TRUE)
   repeat {
     candidate <- file.path(root, "R", "common", "phase18_canonical_hash.R")
     if (file.exists(candidate)) {
       try(sys.source(candidate, envir = env), silent = TRUE)
+      execution <- file.path(root, "R", "common", "simulation_execution.R")
+      if (file.exists(execution)) {
+        sys.source(execution, envir = env)
+        env$project_root <- root
+      }
       break
     }
     parent <- dirname(root)
@@ -352,28 +358,7 @@
   output
 }
 
-.ucl_sim_rank_iteration <- function(graph, counted, incomplete, rules, cutoff) {
-  matches <- .ucl_state_to_phase14_matches(graph$fixtures, cutoff)
-  club_ids <- as.character(graph$clubs$club_id)
-  standings <- .ucl_state_sum_standings(matches[counted, , drop = FALSE], club_ids)
-  ranking <- ucl_apply_article18(standings, matches = graph$fixtures[counted, , drop = FALSE], rules = rules)
-  ranking$source_bundle_id <- graph$source_bundle_id
-  if (incomplete) {
-    # A partial table cannot establish final ranks or qualification bands.
-    ranking$rank[] <- NA_integer_
-    ranking$rank_interval_min[] <- 1L
-    ranking$rank_interval_max[] <- nrow(ranking)
-    ranking$rank_status[] <- "unresolved"
-    ranking$qualification_band[] <- "unresolved"
-    ranking$qualification_status[] <- "unresolved"
-    ranking$evidence_status[] <- "unresolved"
-    ranking$decisive_trace_id[] <- NA_character_
-    attr(ranking, "trace") <- NULL
-    attr(ranking, "trace_keys") <- NULL
-    attr(ranking, "status") <- "unresolved"
-  }
-  ranking
-}
+
 
 .ucl_sim_rank_rows <- function(ranking, iteration, run_id) {
   if (!is.data.frame(ranking) || !nrow(ranking)) return(data.frame())
@@ -726,10 +711,148 @@
 }
 
 #' Run a seeded conditional league-phase simulation.
+.ucl_sim_prepare_seed_encoder <- function() {
+  canonical <- .ucl_sim_canonical_env
+  if (!exists("phase18_v2_text_frame", envir = canonical, inherits = FALSE)) return(.ucl_sim_seed_for)
+  frame <- function(bytes) c(writeBin(as.integer(length(bytes)), raw(), size = 4L, endian = "big"), bytes)
+  text_frame <- function(text) frame(charToRaw(enc2utf8(text)))
+  encoding <- text_frame("phase18-canonical-v2")
+  header <- c(encoding, text_frame("sequence"), text_frame("ucl20-simulation-sequence-v2"), text_frame("3"))
+  present <- text_frame("present"); missing <- text_frame("missing")
+  prefixes <- lapply(paste0("value_", 1:3), function(field) c(encoding,
+    text_frame("scalar"), text_frame(field), text_frame("character")))
+  scalar <- function(value, prefix) {
+    absent <- is.na(value)
+    frame(c(prefix, if (absent) missing else present,
+      frame(if (absent) raw() else charToRaw(enc2utf8(value)))))
+  }
+  function(seed, ...) {
+    values <- c(seed, ...)
+    if (length(values) != 3L) return(.ucl_sim_seed_for(seed, ...))
+    values <- as.character(values)
+    bytes <- c(header, scalar(values[[1L]], prefixes[[1L]]),
+      scalar(values[[2L]], prefixes[[2L]]), scalar(values[[3L]], prefixes[[3L]]))
+    value <- suppressWarnings(strtoi(substr(digest::digest(bytes, algo = "sha256", serialize = FALSE), 1L, 7L), base = 16L))
+    if (is.na(value)) value <- 1L
+    as.integer((as.numeric(value) %% (.Machine$integer.max - 1)) + 1)
+  }
+}
+
+.ucl_sim_prepare_sampler <- function(graph, ledger, cutoff) {
+  seed_for <- .ucl_sim_prepare_seed_encoder()
+  prepared <- .ucl_prepare_iteration_matches(graph$fixtures, cutoff_utc = cutoff)
+  template <- .ucl_sample_open_fixtures(prepared, ledger, seed = 0L, cutoff_utc = cutoff)
+  plans <- lapply(template$sampled_fixture_ids, function(id) {
+    row <- ledger[as.character(ledger$fixture_id) == id, , drop = FALSE]
+    list(id = id, index = match(id, graph$fixtures$fixture_id),
+         record = match(id, template$records$fixture_id), grid = .ucl_sim_score_grid(row))
+  })
+  function(iteration, seed) {
+    sampled <- template
+    iteration_seed <- seed_for(seed, "iteration", iteration)
+    for (plan in plans) {
+      chosen <- .ucl_sim_with_seed(seed_for(iteration_seed, "fixture", plan$id),
+        function() sample.int(nrow(plan$grid), 1L, prob = plan$grid$probability))
+      home <- plan$grid$home_goals[[chosen]]; away <- plan$grid$away_goals[[chosen]]
+      for (field in c("regulation_home_goals", "final_home_goals")) sampled$matches[[field]][[plan$index]] <- home
+      for (field in c("regulation_away_goals", "final_away_goals")) sampled$matches[[field]][[plan$index]] <- away
+      sampled$matches$winner_club_id[[plan$index]] <- if (home > away) sampled$matches$home_club_id[[plan$index]] else if (away > home) sampled$matches$away_club_id[[plan$index]] else NA_character_
+      sampled$records$sampled_home_goals[[plan$record]] <- home
+      sampled$records$sampled_away_goals[[plan$record]] <- away
+    }
+    output <- graph
+    output$fixtures <- sampled$matches
+    attr(output, "ucl_sampling") <- sampled
+    output
+  }
+}
+
+.ucl_sim_prepare_ranker <- function(graph, rules, cutoff, factual = NULL, future_context = NULL) {
+  rule_scope <- new.env(parent = environment(ucl_apply_article18))
+  rule_scope$.ucl_rule_hash_rows <- .ucl_rule_prepare_trace_hasher()
+  article18 <- ucl_apply_article18
+  environment(article18) <- rule_scope
+  # The accepted graph is immutable. Actual evidence must pass the historical
+  # cutoff; sampled results are a separate projection, never postdated facts.
+  original <- if (is.null(factual)) .ucl_state_to_phase14_matches(graph$fixtures, cutoff) else factual$canonical_matches
+  evidence <- .ucl_state_parse_time(original$evidence_completed_at_utc)
+  required <- original$counts_for_standings %in% TRUE | !.ucl_state_status_completed(original$match_status)
+  actual <- original$counts_for_standings %in% TRUE &
+    .ucl_state_status_completed(original$match_status) &
+    is.finite(original$final_home_goals) & is.finite(original$final_away_goals) &
+    !is.na(evidence) & evidence <= .ucl_sim_parse_utc(cutoff)
+  ids <- as.character(graph$clubs$club_id)
+  home_index <- match(graph$fixtures$home_club_id, ids)
+  away_index <- match(graph$fixtures$away_club_id, ids)
+  eligible <- .ucl_prepare_iteration_matches(graph$fixtures, cutoff)$eligible_open_fixture_ids
+  function(graph_i) {
+    sampled <- attr(graph_i, "ucl_sampling")
+    projected_ids <- as.character(sampled$sampled_fixture_ids %||% character())
+    # A caller cannot turn an accepted completed/postponed row into a projection.
+    if (length(setdiff(projected_ids, eligible))) stop("Ineligible CL projected result", call. = FALSE)
+    projected <- as.character(graph$fixtures$fixture_id) %in% projected_ids
+    counted <- actual | projected
+    incomplete <- any(required & !counted) || (!is.null(future_context) && !all(counted))
+    if (!is.null(future_context) && !incomplete) {
+      return(ucl_future_complete_score_ranking(factual, graph_i, rules, future_context, article18 = article18))
+    }
+    matches <- graph_i$fixtures[counted, , drop = FALSE]
+    hg <- as.integer(matches$final_home_goals); ag <- as.integer(matches$final_away_goals)
+    if (anyNA(c(hg, ag))) stop("CL counted projection has incomplete scores", call. = FALSE)
+    h <- home_index[counted]; a <- away_index[counted]
+    total <- function(index, values) {
+      out <- numeric(length(ids))
+      if (length(index)) {
+        sums <- rowsum(values, index, reorder = FALSE)
+        out[as.integer(row.names(sums))] <- sums[, 1L]
+      }
+      out
+    }
+    wins <- total(h, as.integer(hg > ag)) + total(a, as.integer(ag > hg))
+    draws <- total(h, as.integer(hg == ag)) + total(a, as.integer(hg == ag))
+    losses <- total(h, as.integer(hg < ag)) + total(a, as.integer(ag < hg))
+    gf <- total(h, hg) + total(a, ag); ga <- total(h, ag) + total(a, hg)
+    universal <- data.frame(team_id = ids, played = as.integer(wins + draws + losses),
+      wins = as.integer(wins), draws = as.integer(draws), losses = as.integer(losses),
+      goals_for = as.integer(gf), goals_against = as.integer(ga),
+      goal_difference = as.integer(gf - ga), points = as.integer(3 * wins + draws),
+      source_bundle_id = graph$source_bundle_id, stringsAsFactors = FALSE)
+    # The same counted rows supply away-goal/win and trace evidence criteria.
+    ranking <- article18(universal, matches = matches, rules = rules)
+    ranking$source_bundle_id <- graph$source_bundle_id
+    ranking$ruleset_sha256 <- rules$ruleset_sha256
+    # Unknown required results cannot become a completed simulated season.
+    # Retain the known arithmetic and explicit sampling records, but do not
+    # infer rank/band probabilities from a partial set of remaining fixtures.
+    if (incomplete) {
+      ranking$rank <- rep(NA_integer_, nrow(ranking))
+      ranking$rank_interval_min <- rep(1L, nrow(ranking))
+      ranking$rank_interval_max <- rep(as.integer(length(ids)), nrow(ranking))
+      ranking$rank_status <- rep("unresolved", nrow(ranking))
+      ranking$qualification_band <- rep("unresolved", nrow(ranking))
+      ranking$qualification_status <- rep("unresolved", nrow(ranking))
+      ranking$evidence_status <- rep("unresolved", nrow(ranking))
+      ranking$decisive_trace_id <- rep(NA_character_, nrow(ranking))
+      attr(ranking, "trace") <- NULL
+      attr(ranking, "trace_keys") <- NULL
+      attr(ranking, "status") <- "unresolved"
+      attr(ranking, "incomplete_league") <- TRUE
+      ranking$ranking_scope <- "counterfactual_incomplete_league"
+    } else if (any(projected)) {
+      ranking$ranking_scope <- "counterfactual_complete_league"
+    }
+    ranking
+  }
+}
+
 ucl_run_simulation <- function(state, ledger = NULL, simulations = 1L, seed = 20260921L,
                                rules = NULL, draw_artifact = NULL, source_bundle_id = NULL,
                                information_cutoff_utc = NULL,
-                               draw_authority_mode = "fixture", future_context = NULL, future_slots = NULL) {
+                               draw_authority_mode = "fixture", future_context = NULL, future_slots = NULL,
+                               workers = 4L, batch_size = 256L, progress = NULL,
+                               execution_mode = c("memory", "stream"), run_dir = NULL,
+                               resume = FALSE, chunk_size = 256L) {
+  execution_mode <- match.arg(execution_mode)
   if (is.list(state) && !is.data.frame(state) && !is.null(state$status) &&
       !identical(as.character(state$status), "ready")) {
     return(structure(list(
@@ -785,13 +908,6 @@ ucl_run_simulation <- function(state, ledger = NULL, simulations = 1L, seed = 20
       graph = validation$graph, production_eligible = FALSE
     ), class = c("ucl_simulation_run", "list")))
   }
-  matches <- factual$canonical_matches
-  completed <- .ucl_state_status_completed(matches$match_status)
-  counts <- matches$counts_for_standings %in% TRUE
-  required <- counts | !completed
-  evidence <- .ucl_state_parse_time(matches$evidence_completed_at_utc)
-  actual <- counts & completed & !is.na(matches$final_home_goals) & !is.na(matches$final_away_goals) &
-    !is.na(evidence) & evidence <= .ucl_sim_parse_utc(cutoff$value)
   graph_hash <- .ucl_sim_graph_content_hash(validation$graph)
   state_hash <- .ucl_sim_state_content_hash(state, validation$graph)
   draw <- ucl_validate_draw_artifact(
@@ -813,28 +929,36 @@ ucl_run_simulation <- function(state, ledger = NULL, simulations = 1L, seed = 20
     names = c("state_sha256", "ledger_sha256", "source_bundle_id", "model_release_id", "model_sha256", "calibrator_sha256", "ruleset_sha256", "draw_identity", "rank_input_sha256", "seed", "simulation_count", "information_cutoff_utc", "algorithm_version"),
     domain = "ucl20-simulation-run-v6"
   )
-  iteration_results <- lapply(seq_len(simulations), function(iteration) {
-    graph_i <- .ucl_sim_iteration_graph(validation$graph, ledger_table, seed = seed, cutoff_utc = cutoff$value, iteration = iteration)
-    # Use the sampler's explicit fixture IDs alongside the accepted results
-    # known at the cutoff. A sampled score never becomes factual evidence.
-    sampling <- attr(graph_i, "ucl_sampling", exact = TRUE)
-    projected <- as.character(graph_i$fixtures$fixture_id) %in% sampling$sampled_fixture_ids
-    counted <- actual | projected
-    incomplete <- any(required & !counted) || (!is.null(future_context) && !all(counted))
-    ranking <- if (!is.null(future_context) && !incomplete) {
-      ucl_future_complete_score_ranking(factual, graph_i, rules, future_context)
-    } else {
-      .ucl_sim_rank_iteration(graph_i, counted, incomplete, rules, cutoff$value)
-    }
-    if (incomplete) {
-      ranking$ranking_scope <- "counterfactual_incomplete_league"
-    } else if (any(projected)) {
-      ranking$ranking_scope <- "counterfactual_complete_league"
-    }
-    list(sampling = sampling, rows = .ucl_sim_rank_rows(ranking, iteration, run_id), incomplete = incomplete)
-  })
-  rows <- do.call(rbind, lapply(iteration_results, `[[`, "rows")); if (is.null(rows)) rows <- data.frame(); row.names(rows) <- NULL
-  incomplete <- any(vapply(iteration_results, `[[`, logical(1), "incomplete"))
+  sampler <- .ucl_sim_prepare_sampler(validation$graph, ledger_table, cutoff$value)
+  ranker <- .ucl_sim_prepare_ranker(validation$graph, rules, cutoff$value, factual, future_context)
+  iteration <- function(iteration) {
+    graph_i <- sampler(iteration, seed)
+    ranking <- ranker(graph_i)
+    list(sampling = attr(graph_i, "ucl_sampling", exact = TRUE),
+         rows = .ucl_sim_rank_rows(ranking, iteration, run_id),
+         incomplete = isTRUE(attr(ranking, "incomplete_league", exact = TRUE)))
+  }
+  store <- NULL
+  execution <- .ucl_sim_canonical_env
+  if (execution_mode == "stream") {
+    code <- execution$simulation_repository_identity(execution$project_root)
+    context_hash <- if (!is.null(future_context))
+      .ucl_future_hash(.ucl_future_payload(future_context), "ucl-future-context-v1") else NULL
+    store <- execution$simulation_execute_stream(simulations, iteration,
+      .ucl_stream_reducer(validation$graph$clubs$club_id),
+      list(competition = "cl", run_id = run_id, graph = graph_hash, state = state_hash,
+           future_context_sha256 = context_hash, code = code),
+      run_dir, workers = workers, chunk_size = chunk_size, resume = resume, progress = progress,
+      batch_size = batch_size, trace = function(value) value[c("rows", "sampling")])
+    rows <- store$statistics$last_rows
+    incomplete <- store$statistics$incomplete_league
+  } else {
+    iteration_results <- execution$simulation_execute(simulations, iteration, workers = workers,
+      batch_size = batch_size, progress = progress)
+    rows <- do.call(rbind, lapply(iteration_results, `[[`, "rows"))
+    row.names(rows) <- NULL
+    incomplete <- any(vapply(iteration_results, `[[`, logical(1), "incomplete"))
+  }
   path_state <- ucl_enumerate_legal_knockout_paths(
     if (nrow(rows)) rows[rows$iteration == max(rows$iteration), , drop = FALSE] else data.frame(),
     draw_artifact = draw_artifact, rules = rules, source_bundle_id = source_bundle_id,
@@ -853,12 +977,21 @@ ucl_run_simulation <- function(state, ledger = NULL, simulations = 1L, seed = 20
   progression <- .ucl_sim_build_progression(rows, validation$graph$clubs$club_id, rules, stage_draw,
     source_bundle_id, run_id, simulations, seed,
     league_unresolved_reason = if (incomplete) "incomplete_simulated_league" else NA_character_)
+  if (!is.null(store)) {
+    statistics <- store$statistics; club_ids <- sort(as.character(validation$graph$clubs$club_id), method = "radix")
+    for (i in seq_along(club_ids)) {
+      indexes <- which(progression$club_id == club_ids[[i]] & progression$stage_id %in% c("direct_round_of_16", "knockout_play_off", "eliminated"))
+      valid <- statistics$club_valid[[i]] && statistics$count == simulations
+      progression$probability[indexes] <- if (valid) c(sum(statistics$counts[i, 1:8]), sum(statistics$counts[i, 9:24]), sum(statistics$counts[i, 25:36])) / simulations else NA_real_
+      progression$status[indexes] <- if (valid) "resolved" else "unresolved"
+    }
+  }
   progression_reconciliation <- ucl_validate_progression_reconciliation(
     progression, stage_inputs = stage_inputs,
     league_bands = c(direct_round_of_16 = 8L, knockout_play_off = 16L, eliminated = 12L),
     required_stage_ids = names(stage_inputs)
   )
-  sampling <- lapply(iteration_results, `[[`, "sampling")
+  sampling <- if (is.null(store)) lapply(iteration_results, `[[`, "sampling") else .ucl_sim_canonical_env$simulation_trace_reference(store, "sampling")
   path_statuses <- if (is.data.frame(path_state) && nrow(path_state)) as.character(path_state$path_status) else character()
   unresolved_draw <- !draw_conditioned && (length(path_statuses) == 0L || any(path_statuses %in% c("pre_draw_legal", "unresolved")))
   if (!isTRUE(attr(stage_reconciliation, "valid")) || !isTRUE(progression_reconciliation$valid)) {
@@ -907,6 +1040,8 @@ ucl_run_simulation <- function(state, ledger = NULL, simulations = 1L, seed = 20
     draw_authority_mode = as.character(draw_authority_mode),
     component_hashes = component_hashes
   )
+  rank_summary <- if (!is.null(store)) .ucl_stream_rank_summary(store$statistics, validation$graph$clubs$club_id, rules, run_id) else NULL
+  if (!is.null(store)) rows <- .ucl_sim_canonical_env$simulation_trace_reference(store, "rows")
   result <- structure(list(status = metadata$status, run_id = run_id, rank_rows = rows, simulations = rows,
                  knockout_paths = stage_events, legal_paths = path_state, stage_events = stage_events, progression_probabilities = progression,
                  stage_reconciliation = stage_reconciliation, progression_reconciliation = progression_reconciliation,
@@ -919,14 +1054,25 @@ ucl_run_simulation <- function(state, ledger = NULL, simulations = 1L, seed = 20
                  club_ids = sort(as.character(validation$graph$clubs$club_id), method = "radix"),
                  fixture_authority = isTRUE(validation$graph$fixture_authority), production_eligible = FALSE),
             class = c("ucl_simulation_run", "list"))
+  if (!is.null(store)) {
+    result$trace_store <- store
+    result$rank_summary <- rank_summary
+    class(result) <- c("ucl_simulation_stream", class(result))
+  }
   if (!is.null(future_context) && !incomplete) {
-    result <- ucl_future_attach_to_simulation(result, future_context, rules, future_slots)
+    # The full knockout projection consumes all league ranks and retains the
+    # match audit records. Materialize only after the league checkpoints exist.
+    result <- ucl_future_attach_to_simulation(ucl_materialize_simulation(result), future_context, rules, future_slots)
   }
   result
 }
 
 #' Aggregate rank, band, and cut-line probabilities from simulation rows.
 ucl_aggregate_rank_distributions <- function(simulation, rules = NULL, club_ids = NULL) {
+  if (inherits(simulation, "ucl_simulation_stream")) {
+    if (is.null(simulation$rank_summary) || !inherits(simulation$trace_store, "simulation_trace_store")) stop("Missing CL streaming summary/traces", call. = FALSE)
+    return(simulation$rank_summary)
+  }
   rows <- if (is.list(simulation) && is.data.frame(simulation$rank_rows)) simulation$rank_rows else simulation
   if (!is.data.frame(rows) || !nrow(rows)) return(list(status = "unresolved", reason = "rank_rows_empty", rank_distribution = data.frame(), band_probabilities = data.frame(), cutline_distributions = list(), cutline = data.frame()))
   required_columns <- c("iteration", "edition_id", "club_id", "rank", "rank_status", "qualification_band")
@@ -1517,4 +1663,65 @@ ucl_validate_progression_reconciliation <- function(progression, stage_inputs = 
   }
   errors <- unique(errors)
   list(status = if (length(errors)) "invalid" else "ready", valid = !length(errors), errors = errors)
+}
+
+.ucl_stream_reducer <- function(club_ids) {
+  ids <- sort(as.character(club_ids), method = "radix")
+  list(init = function() list(counts = matrix(0, length(ids), length(ids)),
+      club_valid = rep(TRUE, length(ids)), complete = TRUE, count = 0L, incomplete_league = FALSE,
+      last_id = 0L, last_rows = data.frame()),
+    update = function(a, value, iteration) {
+      rows <- value$rows; index <- match(ids, rows$club_id)
+      ranks <- as.integer(rows$rank[index])
+      valid <- !is.na(index) & is.finite(ranks) & rows$rank_status[index] == "resolved" & !is.na(rows$qualification_band[index])
+      a$club_valid <- a$club_valid & (valid %in% TRUE)
+      a$incomplete_league <- a$incomplete_league || value$incomplete
+      a$complete <- a$complete && nrow(rows) == length(ids) && !anyDuplicated(rows$club_id) && all(valid %in% TRUE) && !anyDuplicated(ranks) && identical(sort(ranks), seq_along(ids))
+      keep <- which(valid %in% TRUE & ranks >= 1L & ranks <= length(ids))
+      if (length(keep)) a$counts[cbind(keep, ranks[keep])] <- a$counts[cbind(keep, ranks[keep])] + 1
+      a$count <- a$count + 1L
+      if (iteration > a$last_id) { a$last_id <- iteration; a$last_rows <- rows }
+      a
+    }, merge = function(a, b) {
+      a$counts <- a$counts + b$counts; a$club_valid <- a$club_valid & b$club_valid
+      a$complete <- a$complete && b$complete; a$count <- a$count + b$count
+      a$incomplete_league <- a$incomplete_league || b$incomplete_league
+      if (b$last_id > a$last_id) { a$last_id <- b$last_id; a$last_rows <- b$last_rows }
+      a
+    })
+}
+.ucl_stream_rank_summary <- function(statistics, club_ids, rules, run_id) {
+  ids <- sort(as.character(club_ids), method = "radix")
+  result <- ucl_aggregate_rank_distributions(statistics$last_rows, rules, ids)
+  valid <- isTRUE(statistics$complete)
+  result$status <- if (valid) "ready" else "unresolved"
+  result$reason <- if (valid) NA_character_ else "rank_permutation_incomplete"
+  result$simulation_count <- statistics$count; result$run_id <- run_id
+  for (i in seq_along(ids)) {
+    index <- result$rank_distribution$club_id == ids[[i]]
+    result$rank_distribution$probability[index] <- if (valid) statistics$counts[i, ] / statistics$count else NA_real_
+    result$rank_distribution$status[index] <- if (valid) "resolved" else "unresolved"
+    index <- result$band_probabilities$club_id == ids[[i]]
+    result$band_probabilities$probability[index] <- if (valid) c(sum(statistics$counts[i, 1:8]), sum(statistics$counts[i, 9:24]), sum(statistics$counts[i, 25:36])) / statistics$count else NA_real_
+    result$band_probabilities$status[index] <- if (valid) "resolved" else "unresolved"
+    for (name in c("rank_8", "rank_24")) {
+      boundary <- if (name == "rank_8") 8L else 24L
+      index <- result$cutline_distributions[[name]]$club_id == ids[[i]]
+      result$cutline_distributions[[name]]$probability[index] <- if (valid) statistics$counts[i, boundary] / statistics$count else NA_real_
+      result$cutline_distributions[[name]]$status[index] <- if (valid) "resolved" else "unresolved"
+    }
+  }
+  if (!valid) row.names(result$band_probabilities) <- NULL
+  result$cutline <- do.call(rbind, result$cutline_distributions)
+  result
+}
+ucl_materialize_simulation <- function(simulation) {
+  if (!inherits(simulation, "ucl_simulation_stream")) return(simulation)
+  records <- .ucl_sim_canonical_env$simulation_trace_materialize(simulation$trace_store)
+  rows <- do.call(rbind, lapply(records, `[[`, "rows")); row.names(rows) <- NULL
+  simulation$rank_rows <- rows; simulation$simulations <- rows
+  simulation$fixture_sampling <- lapply(records, `[[`, "sampling")
+  simulation$trace_store <- NULL; simulation$rank_summary <- NULL
+  class(simulation) <- c("ucl_simulation_run", "list")
+  simulation
 }
