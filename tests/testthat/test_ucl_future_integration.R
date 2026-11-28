@@ -39,6 +39,19 @@ test_that("real league simulation feeds dynamic knockout engine and strict outco
   expect_identical(candidate$status,"mechanics_complete")
   expect_false(candidate$production_eligible)
   expect_true(all(!candidate$artifacts$outcomes_manifest$production_eligible))
+
+  # A result in a later snapshot cannot make the historical simulation complete.
+  later_graph <- phase20_test_completed_fixture_graph(graph, home_goals = 10L, away_goals = 0L)
+  later_state <- ucl_build_state(later_graph, rules = rules, state_cutoff_utc = cutoff)
+  later_ledger <- ucl_build_forecast_ledger(later_state, release = release, state_cutoff_utc = cutoff)
+  later_ledger <- phase20_fixture_strict_ledger(later_ledger, later_state$graph, cutoff = cutoff)
+  historical <- ucl_run_simulation(later_state, later_ledger, simulations = 1L,
+    information_cutoff_utc = cutoff, future_context = context, future_slots = slots)
+  expect_identical(nrow(historical$rank_rows), 36L)
+  expect_true(all(is.na(historical$rank_rows$rank)))
+  expect_null(historical$future_projection)
+  expect_true(all(is.na(historical$progression_probabilities$probability)))
+  expect_true("incomplete_simulated_league" %in% historical$progression_probabilities$unresolved_reason)
 })
 
 test_that("completed league source enters an outcome-only ledger without retrospective scores", {

@@ -106,6 +106,55 @@ test_that("live feature evidence may equal run cutoff but never follow it or kic
   expect_true("feature_after_information_cutoff" %in% sampled$records$suppression_reason)
 })
 
+test_that("league simulation ranks accepted results and conditionally sampled scores together", {
+  cutoff <- "2026-09-02T00:00:00Z"
+  graph <- phase20_test_completed_fixture_graph(home_goals = 1L, away_goals = 4L)
+  graph$fixtures$kickoff_utc[1L] <- graph$fixtures$confirmed_kickoff_at_utc[1L] <- cutoff
+  state <- ucl_build_state(graph, state_cutoff_utc = cutoff)
+  release <- phase20_approved_release_fixture(state$graph)
+  ledger <- ucl_build_forecast_ledger(state, release = release, state_cutoff_utc = cutoff)
+  ledger <- phase20_fixture_strict_ledger(ledger, state$graph, cutoff)
+  run <- ucl_run_simulation(state, ledger, seed = 7L, information_cutoff_utc = cutoff)
+  expect_identical(nrow(run$rank_rows), 36L)
+  sampling <- run$fixture_sampling[[1L]]
+  expect_length(sampling$sampled_fixture_ids, 143L)
+  expect_true(graph$fixtures$fixture_id[1L] %in% sampling$fixed_fixture_ids)
+
+  # The standings engine can independently score the full synthetic season at
+  # a later date. The simulation must produce those ranks without moving its cutoff.
+  projected_graph <- graph
+  projected_graph$fixtures <- sampling$matches
+  expected <- ucl_build_state(projected_graph, state_cutoff_utc = "2026-12-01T00:00:00Z")$standings
+  index <- match(run$rank_rows$club_id, expected$club_id)
+  for (field in c("rank", "rank_interval_min", "rank_interval_max", "qualification_band")) {
+    expect_identical(run$rank_rows[[field]], expected[[field]][index], info = field)
+  }
+  expect_identical(run$metadata$information_cutoff_utc, cutoff)
+  expect_identical(run$graph$fixtures$final_away_goals, state$graph$fixtures$final_away_goals)
+})
+
+test_that("an unknown required league score leaves ranks and qualification probabilities unresolved", {
+  cutoff <- "2026-09-02T00:00:00Z"
+  graph <- phase20_test_completed_fixture_graph()
+  graph$fixtures$kickoff_utc[1L] <- graph$fixtures$confirmed_kickoff_at_utc[1L] <- cutoff
+  state <- ucl_build_state(graph, state_cutoff_utc = cutoff)
+  release <- phase20_approved_release_fixture(state$graph)
+  ledger <- ucl_build_forecast_ledger(state, release = release, state_cutoff_utc = cutoff)
+  unavailable <- graph$fixtures$fixture_id[2L]
+  ledger <- phase20_fixture_strict_ledger(ledger, state$graph, cutoff,
+    score_grid_ids = setdiff(graph$fixtures$fixture_id, unavailable))
+  run <- ucl_run_simulation(state, ledger, simulations = 2L, seed = 7L, information_cutoff_utc = cutoff)
+  expect_identical(nrow(run$rank_rows), 72L)
+  expect_true(all(is.na(run$rank_rows$rank)))
+  expect_true(all(run$rank_rows$rank_interval_min == 1L & run$rank_rows$rank_interval_max == 36L))
+  expect_true(all(run$rank_rows$qualification_band == "unresolved"))
+  expect_true(all(vapply(run$fixture_sampling, function(x) identical(x$suppressed_fixture_ids, unavailable), logical(1))))
+  bands <- run$progression_probabilities[!is.na(run$progression_probabilities$qualification_band), ]
+  expect_identical(nrow(bands), 108L)
+  expect_true(all(is.na(bands$probability) & bands$status == "unresolved"))
+  expect_identical(ucl_aggregate_rank_distributions(run)$status, "unresolved")
+})
+
 test_that("CR-02 accepts only complete same-edition draw content and recomputed hashes", {
   draw <- phase20_sim_review_draw()
   expect_identical(ucl_validate_draw_artifact(draw, source_bundle_id = phase20_test_source_bundle_id)$status, "accepted")

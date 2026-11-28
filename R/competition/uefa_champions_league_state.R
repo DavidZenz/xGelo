@@ -562,7 +562,7 @@ ucl_validate_schedule <- function(source, clubs = NULL, fixtures = NULL, rules =
   invisible(exists("phase14_compute_standings", mode = "function", inherits = TRUE))
 }
 
-.ucl_state_fallback_standings <- function(matches, team_ids) {
+.ucl_state_sum_standings <- function(matches, team_ids) {
   rows <- lapply(team_ids, function(team) {
     counted <- (as.character(matches$home_team_id) == team | as.character(matches$away_team_id) == team) & as.logical(matches$counts_for_standings)
     home <- counted & as.character(matches$home_team_id) == team
@@ -611,7 +611,7 @@ ucl_build_state <- function(source, rules = NULL, state_cutoff_utc = NULL, provi
     if (phase14_available && exists("phase14_compute_standings", mode = "function", inherits = TRUE)) {
       phase14_compute_standings(matches = matches, edition_id = graph$edition_id, group_id = "league_phase", state_cutoff_utc = state_cutoff_utc, source_bundle_id = graph$source_bundle_id, ruleset_adapter = NULL, team_ids = graph$clubs$club_id)
     } else {
-      .ucl_state_fallback_standings(matches, as.character(graph$clubs$club_id))
+      .ucl_state_sum_standings(matches, as.character(graph$clubs$club_id))
     },
     error = function(error) .ucl_state_blocked("phase14_standings_blocked", conditionMessage(error), graph)
   )
