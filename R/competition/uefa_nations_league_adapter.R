@@ -995,7 +995,8 @@ phase15_uefa_nl_validate_stage_capture_manifest <- function(
 phase15_uefa_nl_validate_stage_capture_registry_contract <- function(
     registry_row,
     manifest,
-    paths = NULL) {
+    paths = NULL,
+    staged_raw = NULL) {
   required <- phase15_uefa_nl_stage_capture_manifest_schema()
   if (!is.data.frame(registry_row) || nrow(registry_row) != 1L || any(!required %in% names(registry_row))) {
     stop("Phase 15 stage capture registry contract is incomplete", call. = FALSE)
@@ -1025,9 +1026,13 @@ phase15_uefa_nl_validate_stage_capture_registry_contract <- function(
   if (!is.null(paths)) {
     for (field in c("capture_relative_path", "raw_relative_path")) {
       value <- as.character(registry[[field]][[1L]])
+      present <- file.exists(file.path(paths$project_root, value))
+      if (!present && field == "raw_relative_path" && is.raw(staged_raw)) {
+        present <- identical(phase13_source_sha256(staged_raw), as.character(registry$raw_sha256[[1L]]))
+      }
       if (phase15_uefa_nl_capture_missing(value) ||
           !identical(value, as.character(paths[[field]])) ||
-          !file.exists(file.path(paths$project_root, value))) {
+          !present) {
         stop("Phase 15 stage capture registry has an invalid registered ", field, call. = FALSE)
       }
     }

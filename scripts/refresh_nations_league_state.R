@@ -154,7 +154,8 @@ phase14_refresh_nl_repin_stage_capture <- function(environment, source_bundle, s
   environment$phase15_uefa_nl_validate_stage_capture_registry_contract(
     registry[registry_index, , drop = FALSE],
     manifest,
-    paths = paths
+    paths = paths,
+    staged_raw = candidate$bytes
   )
   list(paths = paths, manifest = manifest, registry = registry, candidate = candidate)
 }
@@ -165,9 +166,14 @@ phase14_refresh_nl_write_stage_capture <- function(environment, repin) {
     # transaction. Standalone state refreshes also restore the prior capture
     # if a write or the independent read-back fails.
     files <- unlist(repin$paths[c("raw_path", "capture_path", "manifest_path", "registry_path")], use.names = FALSE)
-    originals <- lapply(files, function(path) readBin(path, "raw", file.info(path)$size))
+    originals <- lapply(files, function(path) {
+      if (file.exists(path)) readBin(path, "raw", file.info(path)$size) else NULL
+    })
     complete <- FALSE
-    on.exit(if (!complete) for (i in seq_along(files)) writeBin(originals[[i]], files[[i]]), add = TRUE)
+    on.exit(if (!complete) for (i in seq_along(files)) {
+      if (is.null(originals[[i]])) unlink(files[[i]]) else writeBin(originals[[i]], files[[i]])
+    }, add = TRUE)
+    dir.create(dirname(repin$paths$raw_path), recursive = TRUE, showWarnings = FALSE)
     raw_tmp <- tempfile(".nl-stage-", tmpdir = dirname(repin$paths$raw_path))
     on.exit(unlink(raw_tmp), add = TRUE)
     writeBin(repin$candidate$bytes, raw_tmp)

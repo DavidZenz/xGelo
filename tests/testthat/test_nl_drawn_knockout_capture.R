@@ -51,3 +51,41 @@ test_that("the official two-leg draw keeps all three stages and the published se
   x$draw$home_team_id[1] <- "team_x"
   expect_error(do.call(nl_draw_api$nl_stage_capture_rows, x), "contradict")
 })
+
+test_that("a first stage cache accepts only the registered bytes and rolls back on failed read-back", {
+  root <- tempfile("nl-first-stage-")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  manifest <- read.csv(file.path(nl_draw_root,
+    "data/competition/accepted/uefa_nations_league_2026_27/stage_capture_manifest.csv"), stringsAsFactors = FALSE)
+  bytes <- charToRaw("verified fixture response")
+  manifest$raw_sha256 <- nl_draw_api$phase13_source_sha256(bytes)
+  manifest$manifest_sha256 <- nl_draw_api$phase15_uefa_nl_manifest_self_sha256(manifest)
+  manifest$row_sha256 <- nl_draw_api$phase15_uefa_nl_capture_row_hash(manifest)
+  paths <- list(project_root = root, raw_relative_path = manifest$raw_relative_path,
+    capture_relative_path = manifest$capture_relative_path, manifest_path = file.path(root, "manifest.csv"),
+    registry_path = file.path(root, "registry.csv"))
+  paths$raw_path <- file.path(root, paths$raw_relative_path)
+  paths$capture_path <- file.path(root, paths$capture_relative_path)
+  dir.create(dirname(paths$capture_path), recursive = TRUE)
+  registered <- unlist(paths[c("capture_path", "manifest_path", "registry_path")])
+  for (p in registered) writeBin(charToRaw("previous"), p)
+  validate <- nl_draw_api$phase15_uefa_nl_validate_stage_capture_registry_contract
+  expect_error(validate(manifest, manifest, paths), "raw_relative_path")
+  expect_error(validate(manifest, manifest, paths, charToRaw("different")), "raw_relative_path")
+  expect_true(validate(manifest, manifest, paths, bytes))
+
+  api <- new.env(parent = globalenv())
+  sys.source(file.path(nl_draw_root, "scripts/refresh_nations_league_state.R"), envir = api)
+  env <- new.env(parent = nl_draw_api)
+  env$phase13_publication_write_csv <- function(rows, path) writeBin(charToRaw("updated"), path)
+  env$phase15_uefa_nl_read_stage_capture <- function(root) stop("read-back failed")
+  repin <- list(paths = paths, candidate = list(rows = data.frame(), bytes = bytes),
+    registry = manifest, manifest = manifest)
+  expect_error(api$phase14_refresh_nl_write_stage_capture(env, repin), "read-back failed")
+  expect_false(file.exists(paths$raw_path))
+  for (p in registered) expect_identical(readBin(p, "raw", 32L), charToRaw("previous"))
+  env$phase15_uefa_nl_read_stage_capture <- function(root) validate(manifest, manifest, paths)
+  api$phase14_refresh_nl_write_stage_capture(env, repin)
+  expect_identical(readBin(paths$raw_path, "raw", 64L), bytes)
+})
