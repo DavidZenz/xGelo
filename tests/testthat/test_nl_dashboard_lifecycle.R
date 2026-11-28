@@ -10,6 +10,48 @@ nl_lifecycle_api <- function() {
   env
 }
 
+test_that("confirmed knockout cards and both payload versions use the validated 90-minute leg forecast", {
+  env <- nl_lifecycle_api()
+  bundle <- env$phase17_fixture_bundle("uefa_nations_league_2026_27")
+  bundle$generated_at_utc <- "2026-11-28T12:00:00Z"
+  leg <- data.frame(stage_id = "league_a_quarter_final", source_fixture_id = "2050897", leg_number = 2L,
+    home_team_id = "team_fra", away_team_id = "team_esp", scheduled_at_utc = "2027-03-28T18:45:00Z",
+    stage_status = "official", source_artifact_id = "uefa-fixtures", stringsAsFactors = FALSE)
+  bundle$artifacts$tournament_tree <- leg
+  bundle$artifacts$nl_stage_forecasts <- transform(leg, fixture_id = source_fixture_id,
+    p_home = 0.41, p_draw = 0.28, p_away = 0.31, information_cutoff_utc = "2026-11-28T11:00:00Z",
+    forecast_status = "available", forecast_scope = "regulation_time_1x2", venue_assumption = "listed_home_advantage",
+    return_leg_assumption = "first_leg_aggregate_excluded")
+  payload <- env$phase17_payload_nations_league(bundle)
+  expect_identical(env$phase21_normalize_phase17_payload(payload)$nl_stage_forecasts, payload$nl_stage_forecasts)
+  expect_equal(length(payload$sections$match_forecasts$rows), nrow(bundle$artifacts$forecasts))
+  context <- env$phase17_public_context(payload)
+  card <- function(p) env$phase17_nl_match_card(p, env$phase17_nl_official_legs(p)[[1L]], context)
+  html <- card(payload)
+  expect_match(html, 'data-nl-source-fixture-id="2050897"', fixed = TRUE)
+  expect_match(html, 'data-nl-forecast-available="true"', fixed = TRUE)
+  for (label in c("90-minute result forecast", "41.0%", "28.0%", "31.0%", "2026-11-28T11:00:00Z",
+      "assumes home advantage", "independently of the first-leg score"))
+    expect_match(html, label, fixed = TRUE)
+  expect_false(grepl("2050897", env$phase17_nl_render_results(payload, context), fixed = TRUE))
+  tree <- env$phase17_nl_render_tree(payload, context)
+  expect_match(tree, "Home 41.0% · Draw 28.0% · Away 31.0%", fixed = TRUE)
+  expect_match(tree, 'data-nl-kickoff-utc="2027-03-28T18:45:00Z"', fixed = TRUE)
+
+  # Identity and fixture lifetime must match even if a historic receipt still
+  # contains plausible probabilities for a different game.
+  for (field in c("home_team_id", "scheduled_at_utc", "leg_number", "forecast_status", "forecast_scope")) {
+    bad <- payload
+    bad$nl_stage_forecasts[[1L]][[field]] <- "different"
+    expect_false(grepl("41.0%", card(bad), fixed = TRUE), info = field)
+  }
+  past <- payload
+  past$metadata$generated_at_utc <- "2027-03-28T18:45:00Z"
+  expect_match(card(past), 'data-nl-fixture-state="result_pending"', fixed = TRUE)
+  expect_false(grepl("41.0%", card(past), fixed = TRUE))
+  expect_false(grepl("Home 41.0% · Draw", env$phase17_nl_render_tree(past, context), fixed = TRUE))
+})
+
 test_that("NL presentation suppresses expired and unconfirmed forecasts without inferring results", {
   env <- nl_lifecycle_api()
   payload <- env$phase17_payload_nations_league(env$phase17_fixture_bundle("uefa_nations_league_2026_27"))

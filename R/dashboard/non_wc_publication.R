@@ -34,6 +34,12 @@ phase21_non_wc_validate_ready <- function(payloads, now_utc) {
       stop("Public quantitative dashboards require accepted source authority: ", id)
     if (identical(id, "uefa_nations_league_2026_27")) {
       uefa_nl_mc_require_publication(p$metadata$simulation_count)
+      for (leg in p$nl_stage_forecasts) {
+        if (!identical(leg$forecast_status, "available")) next
+        at <- phase21_non_wc_time(leg$scheduled_at_utc)
+        if (!is.finite(at) || at <= now)
+          stop("An available Nations League knockout forecast requires a future kickoff")
+      }
     }
     for (section_id in c("fixtures", "match_forecasts")) for (row in p$sections[[section_id]]$rows) {
       field <- intersect(c("Kickoff (UTC)", "kickoff_utc", "scheduled_at_utc"), names(row))
@@ -81,11 +87,11 @@ phase21_non_wc_stage_payloads <- function(payloads, legacy_payloads, stage_root,
     staged = staged, promoted = promoted)
 }
 
-phase21_non_wc_load_accepted_inputs <- function(project_root, now_utc) {
+phase21_non_wc_load_accepted_inputs <- function(project_root, now_utc, forecast_as_of_utc = now_utc) {
   project_root <- normalizePath(project_root, winslash = "/", mustWork = TRUE)
-  bundles <- phase17_load_accepted_production_bundles(project_root)
-  # Validation always reads the accepted state. The environment cannot turn
-  # publication QA into an expensive rebuild or a new forecast computation.
+  bundles <- phase17_load_accepted_production_bundles(project_root, forecast_as_of_utc)
+  # Validation reads the accepted group state and independently reproduces the
+  # approved model's per-leg predictions from that state's inputs.
   gates <- phase17_production_callbacks(bundles, project_root, now_utc, phase14_state_mode = "accepted")
   for (id in c("phase13_validate_source_bundle", "phase13_validate_accepted_snapshot",
       "phase13_validate_competition_edition_registries", "phase14_build_competition_state_candidate",
@@ -187,10 +193,8 @@ phase21_non_wc_validate_cl_predictions <- function(cl, now_utc) {
   invisible(TRUE)
 }
 
-# Read-only publication QA: accepted source/release/outcome authorities are
-# resolved afresh. It recomputes the causal local Elo input parents read-only;
-# it never fits a model, generates forecasts
-# or reruns tournament Monte Carlo. Public status flags are not authority.
+# Publication QA reopens the accepted source, model and outcomes, then checks
+# the local Elo inputs and per-leg predictions against the staged public rows.
 phase21_non_wc_validate_production_publication <- function(public_root, project_root = getwd(),
     now_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
   project_root <- normalizePath(project_root, winslash = "/", mustWork = TRUE)
@@ -198,7 +202,8 @@ phase21_non_wc_validate_production_publication <- function(public_root, project_
   before <- getwd(); setwd(project_root); on.exit(setwd(before), add = TRUE)
   validated <- phase21_validate_batch(public_root)
   phase21_non_wc_validate_ready(validated$payloads, now_utc)
-  bundles <- phase21_non_wc_load_accepted_inputs(project_root, now_utc)
+  staged_at <- validated$payloads$uefa_nations_league_2026_27$metadata$generated_at_utc
+  bundles <- phase21_non_wc_load_accepted_inputs(project_root, now_utc, forecast_as_of_utc = staged_at)
   accepted <- phase21_non_wc_prepare_national_payloads(bundles, now_utc)$payloads
   fields <- c("source_bundle_id", "source_bundle_sha256", "source_as_of_utc", "last_refresh_at_utc",
     "accepted_data_cutoff_utc", "lifecycle_state", "model_release_id", "model_sha256", "calibrator_sha256",

@@ -95,12 +95,15 @@ phase21_competition_navigation_css <- function() {
 phase21_freshness_script <- function(metadata) {
   config <- list(lastRefresh = phase21_safe_scalar(metadata$last_refresh_at_utc),
     threshold = as.numeric(metadata$freshness_threshold_seconds %||% (48 * 3600)),
-    preDraw = identical(phase21_safe_scalar(metadata$lifecycle_state), "pre_draw"))
+    preDraw = identical(phase21_safe_scalar(metadata$lifecycle_state), "pre_draw"),
+    drawDate = phase21_safe_scalar(metadata$official_draw_date))
   encoded <- phase21_json_script_escape(jsonlite::toJSON(config, auto_unbox = TRUE, null = "null"))
   paste0('<script>(function(){"use strict";const c=', encoded, ';function refresh(){const now=Date.now(),t=Date.parse(c.lastRefresh);',
     'const stale=!c.preDraw&&(!Number.isFinite(t)||now-t>c.threshold*1000||t-now>3600000);',
-    'document.querySelectorAll("[data-metadata-field=freshness_status]").forEach(x=>{x.textContent=c.preDraw?"Pre-draw readiness gate":stale?"Stale — refresh required":"Fresh"});',
-    'const notice=document.getElementById("current-freshness-notice");if(notice){notice.hidden=!stale;notice.textContent="This data snapshot is stale. Source last checked: "+c.lastRefresh+". Refresh is required before relying on predictions."}',
+    'const awaitingSchedule=c.preDraw&&/^\\d{4}-\\d{2}-\\d{2}$/.test(c.drawDate)&&new Date(now).toISOString().slice(0,10)>c.drawDate;',
+    'if(awaitingSchedule)document.querySelectorAll("#dashboard-status,.section-status[data-status=pre_draw]>strong,.xg-state-wait").forEach(x=>{x.textContent="Awaiting official schedule"});',
+    'document.querySelectorAll("[data-metadata-field=freshness_status]").forEach(x=>{x.textContent=awaitingSchedule?"Official schedule pending":c.preDraw?"Pre-draw readiness gate":stale?"Stale — refresh required":"Fresh"});',
+    'const notice=document.getElementById("current-freshness-notice");if(notice){notice.hidden=!stale&&!awaitingSchedule;notice.textContent=awaitingSchedule?"The scheduled draw date has passed. Qualifying groups and fixtures will appear when the complete official schedule is accepted.":"This data snapshot is stale. Source last checked: "+c.lastRefresh+". Refresh is required before relying on predictions."}',
     'if(stale){document.querySelectorAll(".dashboard-section[data-status=available] .status-badge").forEach(b=>{b.textContent="Stale snapshot";b.className="status-badge status-stale"})}',
     'let nlChanged=false;document.querySelectorAll("[data-nl-expirable=true]").forEach(card=>{const at=Date.parse(card.dataset.nlKickoffUtc);if(!Number.isFinite(at)||at>now)return;nlChanged=true;card.dataset.nlExpirable="false";card.dataset.nlFixtureState="result_pending";card.dataset.nlForecastAvailable="false";const label="Past kickoff — result confirmation pending";card.dataset.filterStatus=label;card.querySelectorAll("[data-nl-current-status]").forEach(x=>{x.textContent=label});const f=card.querySelector("[data-nl-forecast-display]");if(f)f.textContent="Pre-match forecast archived. Result confirmation pending."});',
     'if(nlChanged){const filter=document.getElementById("nl-status-filter");if(filter){const label="Past kickoff — result confirmation pending";if(![...filter.options].some(o=>o.value===label)){const o=document.createElement("option");o.value=label;o.textContent=label;filter.append(o)}filter.dispatchEvent(new Event("change",{bubbles:true}))}}',

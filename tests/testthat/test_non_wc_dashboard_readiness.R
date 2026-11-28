@@ -137,7 +137,10 @@ test_that("read-only production gate plumbing stays accepted and fails closed", 
     "phase17_validate_probability_inputs")
   # Temporary mechanical callbacks only: this verifies dispatch/failure behavior,
   # not production authority, and creates no accepted registry or release.
-  env$phase17_load_accepted_production_bundles <- function(project_root) list(mechanical_test_only=TRUE)
+  env$phase17_load_accepted_production_bundles <- function(project_root, now_utc) {
+    expect_identical(now_utc, "2026-11-05T12:00:00Z")
+    list(mechanical_test_only=TRUE)
+  }
   env$phase17_production_callbacks <- function(bundles,project_root,now,phase14_state_mode) {
     expect_identical(phase14_state_mode,"accepted")
     setNames(lapply(gate_ids,function(id) local({ name <- id; function() {

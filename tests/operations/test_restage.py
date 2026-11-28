@@ -43,12 +43,18 @@ class RestageTests(unittest.TestCase):
             (workspace/refresh.PUBLIC/"champions-league/index.html").write_text("<!doctype html><title>re-rendered candidate</title>")
             seal_review_batch(workspace/refresh.PUBLIC,self.now)
 
-    def execute(self,command=None):
+    def execute(self,command=None,extra=()):
         # Genuine R authority validation has independent production-backed tests;
         # this fixture tests only controller dispatch/install failure boundaries.
         with mock.patch.object(refresh,"discover_rscript",return_value=("/test/Rscript","mechanical test")), \
              mock.patch.object(refresh.Run,"command",autospec=True,side_effect=command or self.command):
-            return refresh.refresh(refresh.parse_args(["--restage-only","--skip-push"]),self.root)
+            return refresh.refresh(refresh.parse_args(["--restage-only","--skip-push",*extra]),self.root)
+
+    def test_explicit_leg_forecast_rebuild_reuses_tournament_outcomes(self):
+        self.assertEqual(self.execute(extra=["--refresh-leg-forecasts"]),0)
+        self.assertEqual([phase for phase,_ in self.commands],
+                         ["nations_league_leg_forecasts","dashboard_stage","candidate_authority_qa"])
+        self.assertEqual(self.state.read_text(),"mechanical existing outcomes, never model authority")
 
     def test_render_only_reuses_outcome_bytes_and_keeps_all_validation_and_receipts(self):
         self.assertEqual(self.execute(),0)

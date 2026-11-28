@@ -999,6 +999,34 @@ phase17_nl_forecast_for_fixture <- function(payload, fixture_id) {
   if (length(matching)) matching[[1L]] else list()
 }
 
+phase17_nl_official_leg_forecast <- function(payload, leg) {
+  if (!identical(phase17_nl_value(leg, "stage_status"), "official")) return(list())
+  fields <- c("source_fixture_id", "stage_id", "leg_number", "scheduled_at_utc", "home_team_id", "away_team_id")
+  values <- vapply(fields, function(field) phase17_nl_value(leg, field), character(1))
+  if (any(!nzchar(values))) return(list())
+  matches <- Filter(function(row) {
+    identical(phase17_nl_value(row, "forecast_status"), "available") &&
+      identical(phase17_nl_value(row, "forecast_scope"), "regulation_time_1x2") &&
+      identical(vapply(fields, function(field) phase17_nl_value(row, field), character(1)), values)
+  }, phase17_nl_extra_rows(payload, "nl_stage_forecasts"))
+  if (length(matches) == 1L) matches[[1L]] else list()
+}
+
+phase17_nl_leg_forecast_note <- function(forecast, home, away) {
+  venue <- switch(phase17_nl_value(forecast, "venue_assumption"),
+    listed_home_advantage = paste("The model assumes home advantage for", home),
+    listed_home_confirmed = paste("The confirmed venue gives home advantage to", home),
+    away_ground_confirmed = paste("The confirmed venue gives home advantage to", away),
+    neutral_ground_confirmed = "The model treats the confirmed venue as neutral", "")
+  cutoff <- phase17_nl_value(forecast, "information_cutoff_utc")
+  paste0('<details class="nl-forecast-inputs"><summary>Forecast inputs</summary><p>Data through <time datetime="',
+    phase17_html_escape(cutoff), '">', phase17_html_escape(cutoff), '</time>. ',
+    if (nzchar(venue)) paste0(phase17_html_escape(venue), ". "),
+    if (identical(phase17_nl_value(forecast, "return_leg_assumption"), "first_leg_aggregate_excluded"))
+      "This return-leg forecast is calculated independently of the first-leg score.",
+    '</p></details>')
+}
+
 phase17_nl_official_legs <- function(payload) {
   rows <- Filter(function(row) {
     phase17_nl_value(row, "stage_status") %in% c("official", "completed") &&
@@ -1057,7 +1085,10 @@ phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
   date_label <- phase17_nl_date_label(date_value)
   status_label <- lifecycle$label
   fixture_id <- phase17_nl_value(match_row, "fixture_id")
-  forecast <- phase17_nl_forecast_for_fixture(payload, fixture_id)
+  is_leg <- nzchar(phase17_nl_value(match_row, "source_fixture_id")) &&
+    nzchar(phase17_nl_value(match_row, "stage_id"))
+  forecast <- if (is_leg) phase17_nl_official_leg_forecast(payload, match_row) else
+    phase17_nl_forecast_for_fixture(payload, fixture_id)
   score_home <- phase17_nl_value(match_row, c("final_home_goals", "home_goals", "regulation_home_goals"))
   score_away <- phase17_nl_value(match_row, c("final_away_goals", "away_goals", "regulation_away_goals"))
   score <- if (nzchar(score_home) && nzchar(score_away)) paste(score_home, score_away, sep = "–") else "–"
@@ -1089,7 +1120,6 @@ phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
     if (nzchar(display)) forecast_chips <- c(forecast_chips, paste0('<span class="chip">', label, ' ', phase17_html_escape(display), '</span>'))
   }
   forecast_status <- tolower(phase17_nl_value(forecast, c("forecast_status", "status")))
-  is_leg <- nzchar(phase17_nl_value(match_row, "stage_id"))
   if (is_leg && !length(forecast)) forecast_status <- "unavailable"
   forecast_available <- isTRUE(lifecycle$forecast_eligible) && !result &&
     all(vapply(c(forecast_home,forecast_draw,forecast_away),finite_probability,logical(1)))
@@ -1097,12 +1127,15 @@ phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
     wdl <- if (finite_probability(forecast_home) && finite_probability(forecast_draw) && finite_probability(forecast_away)) paste0(
       '<div class="wdl"><span style="width:', phase17_nl_css_percentage(forecast_home), '"></span><span style="width:',
       phase17_nl_css_percentage(forecast_draw), '"></span><span style="width:', phase17_nl_css_percentage(forecast_away), '"></span></div>') else ""
-    paste0(wdl, '<div class="chips">', paste(forecast_chips, collapse = ""), '</div>')
+    paste0(if (is_leg) '<strong>90-minute result forecast</strong>', wdl,
+      '<div class="chips">', paste(forecast_chips, collapse = ""), '</div>',
+      if (is_leg) phase17_nl_leg_forecast_note(forecast, home, away))
   } else if (isTRUE(lifecycle$completed) && nzchar(score_home) && nzchar(score_away)) paste0('<div class="chips"><span class="chip primary">Final ',
       phase17_html_escape(score), '</span>', if (!is_leg) '<span class="chip">Fixed in standings</span>', '</div>') else
     paste0('<div class="chips"><span class="chip">', if (!isTRUE(lifecycle$forecast_eligible)) "Forecast unavailable" else if (forecast_status %in% c("suppressed", "unavailable", "unresolved")) "Forecast unavailable" else "Forecast pending", '</span></div>')
   if (!isTRUE(lifecycle$completed)) forecast_html <- paste0('<div data-nl-forecast-display>',forecast_html,'</div>')
   paste0('<article class="nl-match-card"', phase17_nl_lifecycle_attributes(lifecycle),
+         if (is_leg) paste0(' data-nl-source-fixture-id="', phase17_html_escape(fixture_id), '"'),
          ' data-nl-forecast-available="', if (forecast_available) 'true' else 'false', '" data-filter-team="', phase17_html_escape(paste(unique(c(home, away)), collapse = "|")),
          '" data-filter-group="', phase17_html_escape(group), '" data-filter-matchday="', phase17_html_escape(matchday), '" data-filter-date="', phase17_html_escape(date_label),
          '" data-filter-status="', phase17_html_escape(status_label), '"><div class="match-title">', phase17_html_escape(home), ' vs ',
@@ -1485,7 +1518,23 @@ phase17_nl_tree_stage <- function(stage_id, stage_rows, topology_rows, payload, 
     if (!nzchar(status)) status <- "Unresolved"
     card_label <- if (official[[index]]) paste("Official fixture · Leg", phase17_nl_value(row, "leg_number")) else if (modal_stage) "Modal path" else if (length(stage_rows) > 1L) paste0("Candidate ", sprintf("%02d", index)) else "Projected tie"
     probability_html <- if (!official[[index]]) phase17_nl_tree_probability_html(payload, row, stage_id) else ""
-    paste0('<article class="tree-match" data-tie-id="', phase17_html_escape(identity$tie_id), '" data-match-id="', phase17_html_escape(identity$match_id), '" data-slot-home="', phase17_html_escape(identity$home), '" data-slot-away="', phase17_html_escape(identity$away), '"><div class="tree-match-head"><span>', card_label, ' · ', phase17_html_escape(identity$match_id), '</span><span>', phase17_html_escape(status), '</span></div>',
+    attrs <- ""
+    if (official[[index]]) {
+      forecast <- phase17_nl_official_leg_forecast(payload, row)
+      fixture <- row
+      fixture$source_status <- if (identical(phase17_nl_value(row, "stage_status"), "completed")) "finished" else "scheduled"
+      lifecycle <- phase17_nl_fixture_lifecycle(fixture, payload$metadata$generated_at_utc)
+      if (length(forecast) && lifecycle$forecast_eligible) {
+        attrs <- phase17_nl_lifecycle_attributes(lifecycle)
+        probability_html <- paste0('<div data-nl-forecast-display><strong>90-minute result forecast</strong><p>',
+          'Home ', phase17_html_escape(phase17_public_percentage(forecast$p_home)),
+          ' · Draw ', phase17_html_escape(phase17_public_percentage(forecast$p_draw)),
+          ' · Away ', phase17_html_escape(phase17_public_percentage(forecast$p_away)), '</p>',
+          phase17_nl_leg_forecast_note(forecast, phase17_nl_team_name(row, "home", context),
+            phase17_nl_team_name(row, "away", context)), '</div>')
+      }
+    }
+    paste0('<article class="tree-match"', attrs, ' data-tie-id="', phase17_html_escape(identity$tie_id), '" data-match-id="', phase17_html_escape(identity$match_id), '" data-slot-home="', phase17_html_escape(identity$home), '" data-slot-away="', phase17_html_escape(identity$away), '"><div class="tree-match-head"><span>', card_label, ' · ', phase17_html_escape(identity$match_id), '</span><span>', phase17_html_escape(status), '</span></div>',
            '<div class="tree-slot"><span class="tree-slot-side">Home</span><strong>', phase17_html_escape(phase17_nl_slot_label(row, "home", context)), '</strong></div>',
            '<div class="tree-slot"><span class="tree-slot-side">Away</span><strong>', phase17_html_escape(phase17_nl_slot_label(row, "away", context)), '</strong></div>', probability_html, '</article>')
   }, character(1)), collapse = "") else
@@ -1580,12 +1629,15 @@ phase17_nl_render_dashboard <- function(payload, route) {
   definitions <- phase17_nl_group_definitions(payload, context)
   fixture_rows <- phase17_nl_rows(payload, "fixtures")
   result_rows <- phase17_nl_rows(payload, "results")
-  forecast_rows <- phase17_nl_rows(payload, "match_forecasts")
   legs <- phase17_nl_official_legs(payload)
   fixture_count <- length(fixture_rows) + length(legs)
-  forecast_count <- length(forecast_rows)
-  forecast_available_count <- sum(vapply(forecast_rows, function(row) {
-    tolower(phase17_nl_value(row, c("forecast_status", "status"))) %in% c("available", "projected", "ready")
+  scheduled <- Filter(function(row) isTRUE(phase17_nl_fixture_lifecycle(row, metadata$generated_at_utc)$forecast_eligible),
+    c(fixture_rows, legs))
+  forecast_count <- length(scheduled)
+  forecast_available_count <- sum(vapply(scheduled, function(row) {
+    forecast <- if (nzchar(phase17_nl_value(row, "stage_id"))) phase17_nl_official_leg_forecast(payload, row) else
+      phase17_nl_forecast_for_fixture(payload, phase17_nl_value(row, "fixture_id"))
+    tolower(phase17_nl_value(forecast, c("forecast_status", "status"))) %in% c("available", "projected", "ready")
   }, logical(1)))
   completed_count <- sum(vapply(result_rows, function(row) !is.null(phase17_nl_completed_result(row)), logical(1)))
   completed_count <- completed_count + sum(vapply(legs, function(row) identical(row$stage_status, "completed"), logical(1)))

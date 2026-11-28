@@ -32,6 +32,7 @@ phase17_payload_nations_league <- function(bundle, batch_id = "phase17-fixture-b
   payload$current_standings <- phase17_bundle_rows(bundle, "current_standings")
   payload$progression_probabilities <- phase17_bundle_rows(bundle, "progression_probabilities")
   payload$tournament_tree <- phase17_bundle_rows(bundle, "tournament_tree")
+  payload$nl_stage_forecasts <- phase17_bundle_rows(bundle, "nl_stage_forecasts")
   payload$tournament_topology <- phase17_bundle_rows(bundle, "tournament_topology")
   payload$metadata$monte_carlo_precision <- uefa_nl_mc_precision(payload$metadata$simulation_count)
   precision <- payload$metadata$monte_carlo_precision

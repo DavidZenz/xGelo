@@ -38,6 +38,10 @@ bash scripts/auto_update_competition_dashboards.sh --publish-only
 # Re-render accepted production outputs after a presentation correction.
 bash scripts/auto_update_competition_dashboards.sh --restage-only --skip-push
 
+# Score newly registered official knockout legs using the accepted draw and ratings.
+# Keep the accepted tournament simulation, and publish after normal validation.
+bash scripts/auto_update_competition_dashboards.sh --restage-only --refresh-leg-forecasts
+
 # Resume a retained failed computation whose outcome-writing stage completed.
 bash scripts/auto_update_competition_dashboards.sh --resume-failed RUN_ID --skip-push
 ```
@@ -69,6 +73,16 @@ source; a new rating input requires new simulations. Publication also requires
 real UTC timestamps ordered from source capture through outcome generation to
 page generation. A recent feed check cannot conceal stale predictor inputs.
 
+The UEFA season response contains league and knockout fixtures. The group
+standings use the 156 league matches. A separate draw capture supplies the
+quarter-final and promotion/relegation legs and fixes the semifinal paths.
+The normal refresh also scores confirmed future legs using the approved
+national release and edition-local ratings at the capture cutoff. Each forecast
+covers 90 minutes and uses the stadium country when UEFA supplies it. Until
+then the model assumes the listed home side has home advantage. Return-leg
+forecasts exclude the first-leg aggregate. The tournament simulation determines
+progression across both legs.
+
 The controller acquires sources and builds state, outcomes and all three
 routes inside a private workspace. Before installing, it checks exact public
 inventory and hashes, accepted source/release/outcome authority, freshness,
@@ -99,7 +113,12 @@ CL match predictions default to disabled while the team-strength model has
 not passed calibration QA. `--cl-forecasts approved` still requires the real
 approved release and all forecast gates; the flag cannot grant authority.
 Tournament projections need their own connected model/rules/draw authority.
-EURO remains pre-draw until accepted official structure and fixtures exist.
+The daily job reads the accepted EURO qualifying bundle. After the draw, the
+EURO acquisition and state/outcome entry points need a complete official
+group allocation and fixtures with confirmed identities and kickoffs. The
+dashboard compares the source hash with its outcomes and reflects the accepted
+lifecycle. If the advertised date has passed and that package is still pending,
+the public page displays “Awaiting official schedule”.
 
 The installed CL presentation adapter reads persisted tournament outputs through
 the fixed production reader and rechecks their genuine authority at publication.

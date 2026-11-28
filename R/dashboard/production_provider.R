@@ -23,7 +23,8 @@ phase17_provider_source_authorities <- function(project_root) {
     "R/competition/edition_registry.R", "R/competition/team_identity.R",
     "R/release/release_contract.R", "R/competition/forecast_layer.R",
     "R/competition/state_bundle.R", "R/competition/nl_forecast_inputs.R", "R/competition/uefa_euro_rules.R", "R/competition/uefa_euro_priority.R",
-    "R/competition/uefa_euro_outcomes.R", "R/competition/uefa_nations_league_outcomes.R"
+    "R/competition/uefa_euro_outcomes.R", "R/competition/uefa_nations_league_outcomes.R",
+    "R/competition/uefa_nations_league_adapter.R", "R/competition/nl_official_leg_forecasts.R"
   )
   for (relative in files) {
     path <- file.path(project_root, relative)
@@ -115,20 +116,27 @@ phase17_provider_source_bundle <- function(project_root, edition_id, registry) {
   manifest <- phase17_provider_read_csv(file.path(accepted, "source_bundle_manifest.csv"))
   bundle <- registry$source_bundles[registry$source_bundles$edition_id == edition_id, , drop = FALSE]
   artifacts <- registry$source_artifacts[registry$source_artifacts$edition_id == edition_id, , drop = FALSE]
+  resource_names <- sub("\\.csv$", "", required[-1L])
+  tables <- setNames(lapply(required[-1L], function(name) {
+    phase17_provider_read_csv(file.path(accepted, name))
+  }), resource_names)
+  candidate <- NULL
+  if (identical(edition_id, "uefa_euro_2028_qualifying")) {
+    edition <- registry$editions[registry$editions$edition_id == edition_id, , drop = FALSE]
+    if (nrow(edition) != 1L || nrow(bundle) != 1L || nrow(tables$status) != 1L ||
+        !identical(as.character(bundle$bundle_id), as.character(edition$source_bundle_id))) {
+      stop("EURO dashboard requires one registered source bundle and one accepted status row", call. = FALSE)
+    }
+    candidate <- list(edition_id = edition_id, source_bundle = bundle,
+      source_bundle_id = as.character(bundle$bundle_id), ruleset_version = as.character(edition$ruleset_version),
+      resources = tables, teams = registry$team_identity, source_artifacts = artifacts,
+      manifest = manifest, raw_snapshot = manifest[1L, , drop = FALSE])
+  }
   list(
     edition_id = edition_id, accepted_root = accepted, bundle = bundle,
-    artifacts = artifacts, manifest = manifest,
-    ruleset_version = if (identical(edition_id, "uefa_euro_2028_qualifying")) uefa_euro_ruleset_version() else NA_character_,
-    euro_candidate = if (identical(edition_id, "uefa_euro_2028_qualifying")) list(
-      bundle_id = as.character(bundle$bundle_id[[1L]]), source_bundle_id = as.character(bundle$bundle_id[[1L]]),
-      source_bundle_sha256 = as.character(bundle$source_bundle_sha256[[1L]]),
-      edition_id = edition_id, bundle_status = "accepted", acceptance_state = "accepted",
-      lifecycle_state = "pre_draw", competition_status = "pre_draw", ruleset_version = uefa_euro_ruleset_version(),
-      source_confidence = "official", retrieved_at_utc = as.character(bundle$accepted_at_utc[[1L]])
-    ) else NULL,
-    tables = setNames(lapply(sub("\\.csv$", "", required[-1L]), function(name) {
-      phase17_provider_read_csv(file.path(accepted, paste0(name, ".csv")))
-    }), sub("\\.csv$", "", required[-1L]))
+    artifacts = artifacts, manifest = manifest, tables = tables,
+    ruleset_version = if (is.null(candidate)) NA_character_ else candidate$ruleset_version,
+    euro_candidate = candidate
   )
 }
 
@@ -156,6 +164,10 @@ phase17_provider_metadata <- function(source, state, outcomes, registry, edition
   edition_index <- which(as.character(registry$editions$edition_id) == as.character(edition_id))
   if (length(edition_index) != 1L) stop("Phase 17 production registry has no unique edition row: ", edition_id, call. = FALSE)
   lifecycle <- as.character(registry$editions$lifecycle_state[[edition_index]])
+  if (identical(edition_id, "uefa_euro_2028_qualifying") &&
+      !identical(as.character(outcome_manifest$source_bundle_sha256[[1L]]), as.character(source_row$source_bundle_sha256[[1L]]))) {
+    stop("EURO outcomes must be rebuilt from the accepted qualifying source", call. = FALSE)
+  }
   status <- if (lifecycle == "pre_draw") "pre_draw" else if (nrow(simulation)) as.character(simulation$status[[1L]]) else "available"
   seed <- suppressWarnings(as.integer(if (nrow(simulation)) simulation$simulation_seed[[1L]] else NA_integer_))
   count <- suppressWarnings(as.integer(if (nrow(simulation)) simulation$simulation_count[[1L]] else NA_integer_))
@@ -232,7 +244,8 @@ phase17_provider_nl_current_standings <- function(project_root, source, state) {
   do.call(rbind, frames)
 }
 
-phase17_provider_bundle <- function(project_root, edition_id, source, state, outcomes, registry) {
+phase17_provider_bundle <- function(project_root, edition_id, source, state, outcomes, registry,
+    now_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
   source_tables <- source$tables
   state_tables <- state$artifacts
   outcome_tables <- outcomes$artifacts
@@ -240,12 +253,14 @@ phase17_provider_bundle <- function(project_root, edition_id, source, state, out
   if (edition_id == "uefa_euro_2028_qualifying")
     metadata$official_draw_date <- registry$editions$official_draw_date[registry$editions$edition_id == edition_id]
   local_evidence <- NULL
+  stage_forecasts <- NULL
   if (identical(edition_id, "uefa_nations_league_2026_27")) {
     input <- nl_elo_validate_accepted_state(project_root, source, state, registry$team_identity)
     nl_elo_validate_projection(state, outcomes, source)
     public <- nl_elo_public_evidence(input)
     metadata <- c(metadata, public$metadata)
     local_evidence <- public$evidence
+    stage_forecasts <- nl_leg_read_forecasts(project_root, input, now_utc)
   }
   queue <- outcome_tables[["outcomes/euro_priority_queue.csv"]]
   if (edition_id == "uefa_nations_league_2026_27" && is.data.frame(queue) && nrow(queue)) {
@@ -254,6 +269,7 @@ phase17_provider_bundle <- function(project_root, edition_id, source, state, out
     metadata$outcomes_manifest_sha256 <- as.character(outcomes$manifest_sha256)
   }
   artifacts <- list(
+    nl_stage_forecasts = stage_forecasts,
     current_standings = if (edition_id == "uefa_nations_league_2026_27") phase17_provider_alias_rows(phase17_provider_nl_current_standings(project_root, source, state), edition_id) else data.frame(),
     structure = phase17_provider_alias_rows(source_tables$groups, edition_id),
     standings = phase17_provider_alias_rows(if (nrow(state_tables[["state/standings.csv"]])) state_tables[["state/standings.csv"]] else outcome_tables[["outcomes/projected_standings.csv"]], edition_id),
@@ -275,7 +291,8 @@ phase17_provider_bundle <- function(project_root, edition_id, source, state, out
                    source = source, state = state, outcomes = outcomes))
 }
 
-phase17_load_accepted_production_bundles <- function(project_root = phase17_cli_root) {
+phase17_load_accepted_production_bundles <- function(project_root = phase17_cli_root,
+    now_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
   phase17_provider_source_authorities(project_root)
   registry <- phase17_provider_registry_context(project_root)
   nl_source <- phase17_provider_read_nl(project_root)
@@ -284,7 +301,7 @@ phase17_load_accepted_production_bundles <- function(project_root = phase17_cli_
   nl_outcomes <- phase15_nl_read_outcomes_bundle(file.path(project_root, "outputs/competition/uefa_nations_league_2026_27/outcomes"), validate = TRUE)
   euro_outcomes <- phase16_read_euro_outcomes_bundle(output_root = file.path(project_root, "outputs/competition/uefa_euro_2028_qualifying/outcomes"), validate = TRUE)
   bundles <- list(
-    uefa_nations_league_2026_27 = phase17_provider_bundle(project_root, "uefa_nations_league_2026_27", nl_source, nl_state, nl_outcomes, registry),
+    uefa_nations_league_2026_27 = phase17_provider_bundle(project_root, "uefa_nations_league_2026_27", nl_source, nl_state, nl_outcomes, registry, now_utc),
     uefa_euro_2028_qualifying = phase17_provider_bundle(project_root, "uefa_euro_2028_qualifying", euro_source, list(artifacts = {
       state_root <- file.path(project_root, "outputs/competition/uefa_euro_2028_qualifying/state")
       paths <- list.files(state_root, full.names = TRUE)
@@ -363,6 +380,8 @@ phase17_production_callbacks <- function(
   phase14_forecast <- function() {
     values <- phase14_common()[c("team_registry", "resolved_release", "selector_path", "trusted_release_root", "elo_ratings", "national_team_xg_registry", "national_team_xg_history", "model_manifest", "model_manifest_path", "edition_registry", "generated_at_utc")]
     values$canonical_matches <- euro$source$tables$fixtures
+    values$elo_ratings <- registry$elo_ratings
+    values$edition_lifecycle_state <- as.character(euro$source$tables$status$competition_status[[1L]])
     values
   }
   phase14_state_candidate <- function() {
@@ -408,14 +427,14 @@ phase17_production_callbacks <- function(
     phase13_validate_competition_edition_registries = function(...) phase17_provider_gate(phase13_validate_competition_edition_registries(registry$editions, source_bundles = registry$source_bundles, trusted_release_root = file.path(project_root, "outputs/releases"), selector_path = file.path(project_root, "outputs/releases/approved_release.csv"), resolved_release = phase14_release(), project_root = project_root), "phase13 registry"),
     phase14_state_bundle_shared_preflight = function(...) phase17_provider_gate(do.call(phase14_state_bundle_shared_preflight, c(list(ids = phase17_editions()), phase14_shared())), "phase14 shared preflight"),
     phase14_build_competition_state_candidate = function(...) phase17_provider_bounded_gate(phase14_state_candidate(), "phase14 state candidate", phase14_state_timeout_seconds),
-    phase14_build_fixture_forecasts = function(...) phase17_provider_gate(do.call(phase14_build_fixture_forecasts, c(phase14_forecast(), list(edition_lifecycle_state = "pre_draw"))), "phase14 forecast boundary"),
+    phase14_build_fixture_forecasts = function(...) phase17_provider_gate(do.call(phase14_build_fixture_forecasts, phase14_forecast()), "phase14 forecast boundary"),
     phase14_resolve_approved_release = function(...) phase17_provider_gate(phase14_release(), "phase14 release"),
     phase17_validate_probability_inputs = function(...) phase17_provider_gate({ phase17_validate_probability_inputs(nl); phase17_validate_probability_inputs(euro); TRUE }, "phase17 probability"),
     phase17_validate_competition_freshness = function(...) phase17_provider_gate({ phase17_validate_competition_freshness(nl, cutoff = as.POSIXct(now, tz = "UTC")); phase17_validate_competition_freshness(euro, cutoff = as.POSIXct(now, tz = "UTC")); TRUE }, "phase17 freshness"),
     phase15_validate_nl_outcomes_bundle = function(...) phase17_provider_gate(phase15_validate_nl_outcomes_bundle(context$nl_outcomes), "phase15 outcomes"),
     phase15_nl_compare_replays = function(...) phase17_provider_gate(phase15_nl_compare_replays(context$nl_outcomes, phase15_nl_read_outcomes_bundle(file.path(project_root, "outputs/competition/uefa_nations_league_2026_27/outcomes"), validate = TRUE), label = "replay"), "phase15 replay"),
-    phase16_validate_euro_source_bundle = function(...) phase17_provider_gate(phase16_validate_euro_source_bundle(c(context$euro_source$euro_candidate, list(resources = context$euro_source$tables, source_artifacts = context$euro_source$artifacts, manifest = context$euro_source$manifest, raw_snapshot = context$euro_source$manifest[1L, , drop = FALSE]))), "phase16 source"),
-    validate_euro_activation = function(...) phase17_provider_gate(validate_euro_activation(c(context$euro_source$euro_candidate, list(resources = context$euro_source$tables, source_artifacts = context$euro_source$artifacts, manifest = context$euro_source$manifest, raw_snapshot = context$euro_source$manifest[1L, , drop = FALSE]))), "phase16 activation"),
+    phase16_validate_euro_source_bundle = function(...) phase17_provider_gate(phase16_validate_euro_source_bundle(context$euro_source$euro_candidate), "phase16 source"),
+    validate_euro_activation = function(...) phase17_provider_gate(validate_euro_activation(context$euro_source$euro_candidate), "phase16 activation"),
     phase16_validate_euro_outcomes_bundle = function(...) phase17_provider_gate(phase16_validate_euro_outcomes_bundle(context$euro_outcomes), "phase16 outcomes"),
     phase16_compare_euro_outcomes_replays = function(...) phase17_provider_gate(phase16_compare_euro_outcomes_replays(context$euro_outcomes, phase16_read_euro_outcomes_bundle(output_root = file.path(project_root, "outputs/competition/uefa_euro_2028_qualifying/outcomes"), validate = TRUE)), "phase16 replay")
   )

@@ -260,6 +260,45 @@ phase16_test_activation_candidate <- function(
   )
 }
 
+test_that("dashboard source gates use the registered EURO bundle and accepted schedule", {
+  phase16_test_source("R/competition/uefa_euro_rules.R")
+  phase16_test_source("R/dashboard/production_provider.R")
+  id <- phase16_test_edition_id
+  bundle_id <- uefa_euro_source_bundle_id()
+  root <- tempfile("euro-dashboard-")
+  accepted <- file.path(root, "data/competition/accepted", id)
+  dir.create(accepted, recursive = TRUE)
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  candidate <- phase16_test_activation_candidate(active = TRUE)
+  artifacts <- candidate$source_bundle$artifacts
+  artifacts$bundle_id <- bundle_id
+  registry <- list(source_bundles = data.frame(edition_id = id, bundle_id = bundle_id, bundle_status = "accepted"),
+    source_artifacts = artifacts, team_identity = candidate$resources$teams,
+    editions = data.frame(edition_id = id, source_bundle_id = bundle_id, ruleset_version = uefa_euro_ruleset_version()))
+  candidate$resources$status$source_bundle_id <- bundle_id
+  utils::write.csv(artifacts, file.path(accepted, "source_bundle_manifest.csv"), row.names = FALSE)
+  for (type in phase16_euro_required_resource_types()) {
+    rows <- candidate$resources[[type]]
+    if ("source_bundle_id" %in% names(rows)) rows$source_bundle_id <- rep(bundle_id, nrow(rows))
+    utils::write.csv(rows, file.path(accepted, paste0(type, ".csv")), row.names = FALSE)
+  }
+  registry$editions$lifecycle_state <- "scheduled"
+  registry$source_bundles$source_bundle_sha256 <- strrep("a", 64L)
+  stale <- list(manifest = data.frame(source_bundle_sha256 = strrep("b", 64L)))
+  expect_error(phase17_provider_metadata(list(bundle = registry$source_bundles), NULL, stale, registry, id),
+    "rebuilt from the accepted")
+  read_candidate <- function() phase17_provider_source_bundle(root, id, registry)$euro_candidate
+  expect_identical(validate_euro_activation(read_candidate())$activation_status, "active")
+  registry$source_bundles$bundle_status <- "blocked"
+  expect_false(validate_euro_activation(read_candidate())$valid)
+  registry$source_bundles$bundle_status <- "accepted"
+  registry$team_identity <- registry$team_identity[1L, , drop = FALSE]
+  expect_match(validate_euro_activation(read_candidate())$failure_reason, "unregistered team")
+  registry$team_identity <- candidate$resources$teams
+  utils::write.csv(candidate$resources$fixtures[0L, ], file.path(accepted, "fixtures.csv"), row.names = FALSE)
+  expect_false(validate_euro_activation(read_candidate())$valid)
+})
+
 test_that("activation active_after_draw accepts a complete bundle", {
   phase16_test_source("R/competition/uefa_euro_rules.R")
   candidate <- phase16_test_activation_candidate(active = TRUE)

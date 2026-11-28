@@ -53,6 +53,8 @@ elif script=="refresh_nations_league_state.R":
     p=root/"outputs/competition/uefa_nations_league_2026_27/mechanical-state.txt";p.write_text("mechanical state only")
 elif script=="build_nations_league_outcomes.R":
     p=root/"outputs/competition/uefa_nations_league_2026_27/mechanical-outcomes.json";p.write_text(json.dumps(dict(simulation_count=10000,mechanical_only=True)))
+elif script=="build_nl_official_leg_forecasts.R":
+    (root/"outputs/competition/uefa_nations_league_2026_27/mechanical-legs.json").write_text("[]")
 elif script=="stage_non_wc_dashboards.R":
     if config.get("fail_stage"):raise SystemExit(42)
     now=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
@@ -129,7 +131,8 @@ else:raise SystemExit("Unexpected mechanical R dispatch: "+script)
         result,record,_=self.run_refresh(resume=failed["run_id"])
         self.assertEqual(result,0)
         resumed=self.calls()[start:]
-        self.assertEqual([r["script"] for r in resumed],["stage_non_wc_dashboards.R","validate_non_wc_publication.R"])
+        self.assertEqual([r["script"] for r in resumed],["build_nl_official_leg_forecasts.R",
+            "stage_non_wc_dashboards.R","validate_non_wc_publication.R"])
         self.assertTrue(all(r["runtime"]=="current repaired runtime" for r in resumed))
         self.assertTrue(record["reused_accepted_outcomes"])
         self.assertEqual((self.root/"data/competition/mechanical-source.json").read_bytes(),captured)

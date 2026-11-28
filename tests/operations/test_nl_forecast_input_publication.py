@@ -52,6 +52,38 @@ class NlForecastInputPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(refresh.RefreshError, "projection_generated_at_utc must be canonical UTC"):
             refresh.validate_payloads(self.public, self.now)
 
+    def test_official_leg_identity_chronology_and_probability_checks(self):
+        at = "2027-03-30T18:45:00Z"
+        slot = dict(source_fixture_id="123", home_team_id="team_aaa", away_team_id="team_bbb",
+                    scheduled_at_utc=at, stage_status="official", stage_id="a_b_playoff", leg_number=2)
+        row = {k: slot[k] for k in ("source_fixture_id", "stage_id", "leg_number", "home_team_id", "away_team_id")}
+        row.update(scheduled_at_utc=at, forecast_status="available", p_home=.4, p_draw=.25, p_away=.35,
+                   forecast_scope="regulation_time_1x2", venue_assumption="listed_home_advantage",
+                   return_leg_assumption="first_leg_aggregate_excluded", model_release_id="national",
+                   information_cutoff_utc=utc(self.now))
+        payload = dict(metadata=dict(model_release_id="national", forecast_input_as_of_utc=utc(self.now)),
+                       tournament_tree=[slot], nl_stage_forecasts=[row])
+        check = refresh.validate_nl_leg_forecasts
+        self.assertEqual(check(payload, self.now)["available_knockout_leg_forecasts"], 1)
+        for changes, message in ((dict(home_team_id="wrong"), "official fixture"),
+                                 (dict(p_draw=.3), "distribution"),
+                                 (dict(model_release_id="wrong"), "provenance"),
+                                 (dict(return_leg_assumption="not_applicable"), "scope"),
+                                 (dict(forecast_status="suppressed"), "Unavailable")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(refresh.RefreshError, message):
+                check(dict(payload, nl_stage_forecasts=[dict(row, **changes)]), self.now)
+        suppressed = dict(row, forecast_status="suppressed", suppression_reason="missing_evidence",
+                          p_home=None, p_draw=None, p_away=None)
+        self.assertEqual(check(dict(payload, nl_stage_forecasts=[suppressed]), self.now)["available_knockout_leg_forecasts"], 0)
+        with self.assertRaisesRegex(refresh.RefreshError, "suppression reason"):
+            check(dict(payload, nl_stage_forecasts=[dict(suppressed, suppression_reason="")]), self.now)
+        with self.assertRaisesRegex(refresh.RefreshError, "Duplicate official"):
+            check(dict(payload, tournament_tree=[slot, slot]), self.now)
+        with self.assertRaisesRegex(refresh.RefreshError, "missing"):
+            check(dict(payload, nl_stage_forecasts=[]), self.now)
+        with self.assertRaisesRegex(refresh.RefreshError, "future"):
+            check(payload, dt.datetime.fromisoformat(at))
+
     def test_fresh_feed_and_validated_word_do_not_replace_actual_input_evidence(self):
         for missing in ("forecast_input_contract", "forecast_input_status", "forecast_input_evidence"):
             with self.subTest(missing=missing):

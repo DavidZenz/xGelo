@@ -507,6 +507,60 @@ def validate_nl_forecast_inputs(payload, now):
     return evidence
 
 
+def validate_nl_leg_forecasts(payload, now):
+    """Cross-check the public 90-minute forecast rows against the official draw."""
+    if "nl_stage_forecasts" not in payload:
+        return {}  # Historical batches predate the separate leg forecast ledger.
+    rows = payload["nl_stage_forecasts"]
+    if not isinstance(rows, list):
+        raise RefreshError("Nations League leg forecasts must be a row array")
+    slots = [slot for slot in payload.get("tournament_tree", [])
+             if slot.get("stage_status") in ("official", "completed") and slot.get("source_fixture_id")]
+    official = {str(slot["source_fixture_id"]): slot for slot in slots}
+    if len(official) != len(slots):
+        raise RefreshError("Duplicate official Nations League fixture identity")
+    seen = set()
+    available = 0
+    meta = payload["metadata"]
+    for row in rows:
+        if not isinstance(row, dict):
+            raise RefreshError("Nations League leg forecast must be a fixture record")
+        fixture = str(row.get("source_fixture_id", ""))
+        slot = official.get(fixture)
+        identity = ("stage_id", "leg_number", "home_team_id", "away_team_id")
+        if (fixture in seen or not slot or any(row.get(key) != slot.get(key) for key in identity)
+                or row.get("scheduled_at_utc") != slot.get("scheduled_at_utc")):
+            raise RefreshError("Nations League leg forecast does not uniquely match an official fixture")
+        seen.add(fixture)
+        probabilities = [row.get(key) for key in ("p_home", "p_draw", "p_away")]
+        if row.get("forecast_status") != "available":
+            if (row.get("forecast_status") != "suppressed" or
+                    row.get("suppression_reason") in (None, "", "none") or
+                    any(p is not None for p in probabilities)):
+                raise RefreshError("Unavailable Nations League leg forecast needs a suppression reason and empty probabilities")
+            continue
+        if (slot.get("stage_status") != "official" or
+                dt.datetime.fromisoformat(row["scheduled_at_utc"].replace("Z", "+00:00")) <= now):
+            raise RefreshError("Available Nations League leg forecast has no future official kickoff")
+        if (row.get("forecast_scope") != "regulation_time_1x2" or
+                row.get("venue_assumption") not in ("listed_home_advantage", "listed_home_confirmed",
+                    "away_ground_confirmed", "neutral_ground_confirmed") or
+                row.get("return_leg_assumption") != ("first_leg_aggregate_excluded"
+                    if row["leg_number"] == 2 else "not_applicable") or
+                row.get("model_release_id") != meta["model_release_id"] or
+                row.get("information_cutoff_utc") != meta["forecast_input_as_of_utc"]):
+            raise RefreshError("Nations League leg forecast scope or provenance is inconsistent")
+        if any(type(p) not in (int, float) or not 0 <= p <= 1 for p in probabilities) or abs(sum(probabilities)-1) > 1e-8:
+            raise RefreshError("Nations League leg probabilities must be a valid 1X2 distribution")
+        available += 1
+    for fixture, slot in official.items():
+        if slot["stage_status"] != "official" or fixture in seen:
+            continue
+        if dt.datetime.fromisoformat(slot["scheduled_at_utc"].replace("Z", "+00:00")) > now:
+            raise RefreshError("Future official Nations League leg is missing a forecast status")
+    return {"available_knockout_leg_forecasts": available}
+
+
 def validate_payloads(public, now=None):
     validate_public_bytes(public)
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -540,6 +594,7 @@ def validate_payloads(public, now=None):
             if n < 9600:
                 raise RefreshError(f"Nations League precision gate failed: {n} simulations")
             dates[route].update(validate_nl_forecast_inputs(p, now))
+            dates[route].update(validate_nl_leg_forecasts(p, now))
         if route == "euro-qualifying" and meta.get("lifecycle_state") == "pre_draw":
             if any(sections.get(s, {}).get("rows") for s in ("fixtures", "match_forecasts", "projected_outcomes")):
                 raise RefreshError("EURO pre-draw route contains invented fixtures or forecasts")
@@ -858,6 +913,9 @@ def refresh(args, root=ROOT):
                             shutil.copytree(report_dir,evidence,dirs_exist_ok=True)
                             run.record["precision_report_dir"] = evidence.relative_to(root).as_posix()
                             run.save()
+                if not args.restage_only or args.refresh_leg_forecasts:
+                    run.command("nations_league_leg_forecasts", [executable, "--vanilla",
+                        "scripts/build_nl_official_leg_forecasts.R"], cwd=workspace, env=stage_env)
                 run.command("dashboard_stage", [executable,"--vanilla","scripts/stage_non_wc_dashboards.R",
                     "--stage-root",str(workspace/"docs/non-wc-candidate"),
                     "--cl-forecasts="+args.cl_forecasts,"--publish"], cwd=workspace, env=stage_env)
@@ -900,11 +958,15 @@ def parse_args(arguments=None):
     parser.add_argument("--skip-push", action="store_true")
     parser.add_argument("--publish-only", action="store_true")
     parser.add_argument("--restage-only", action="store_true")
+    parser.add_argument("--refresh-leg-forecasts", action="store_true",
+                        help="Regenerate the official knockout match forecasts while reusing accepted tournament outcomes")
     parser.add_argument("--resume-failed", metavar="RUN_ID")
     parser.add_argument("--simulations", type=int, default=int(os.environ.get("XGELO_NL_SIMULATIONS", "10000")))
     parser.add_argument("--workers", type=int, default=int(os.environ.get("XGELO_NL_WORKERS", "4")))
     parser.add_argument("--cl-forecasts", choices=("disabled", "approved"), default="disabled")
     args = parser.parse_args(arguments)
+    if args.refresh_leg_forecasts and not args.restage_only:
+        parser.error("--refresh-leg-forecasts requires --restage-only")
     if args.simulations < 9600 or args.workers < 1:
         parser.error("Production requires >=9,600 simulations and >=1 worker")
     if args.restage_only and (args.publish_only or args.scheduled or args.dry_run):
