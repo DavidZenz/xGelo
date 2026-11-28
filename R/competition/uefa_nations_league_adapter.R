@@ -1201,6 +1201,12 @@ phase15_uefa_nl_read_stage_capture <- function(
   raw_payload <- jsonlite::fromJSON(rawToChar(raw_bytes), simplifyVector = FALSE)
   capture <- utils::read.csv(paths$capture_path, stringsAsFactors = FALSE, check.names = FALSE, na.strings = "")
   phase15_uefa_nl_validate_stage_capture(capture, manifest = manifest, project_root = project_root)
+  if (identical(as.character(manifest$validation_status), "valid_official_match_feed")) {
+    raw_payload <- Filter(function(match) is.null(match$group), raw_payload)
+    raw_ids <- vapply(raw_payload, function(match) as.character(match$id), character(1))
+    if (anyDuplicated(raw_ids) || !setequal(raw_ids, as.character(capture$source_fixture_id)))
+      stop("Registered stage fixture IDs disagree with the official match feed", call. = FALSE)
+  }
   if (identical(as.character(manifest$capture_status[[1L]]), "empty") && length(raw_payload)) stop("Registered empty Phase 15 stage capture raw payload is not empty", call. = FALSE)
   if (identical(as.character(manifest$capture_status[[1L]]), "accepted") && length(raw_payload) != nrow(capture)) stop("Registered Phase 15 stage capture raw row count does not match accepted rows", call. = FALSE)
   list(

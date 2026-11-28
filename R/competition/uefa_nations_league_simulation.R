@@ -1375,6 +1375,13 @@ uefa_nl_sim_resolve_stage_pair <- function(
   sampled_rows <- list()
   if (as.integer(pair$legs[[1L]]) == 2L) {
     for (leg in 1:2) {
+      if (nrow(official)) {
+        played <- official[official$leg_number == leg & official$stage_status == "completed", , drop = FALSE]
+        if (nrow(played)) {
+          sampled_rows[[leg]] <- played
+          next
+        }
+      }
       home <- if (leg == 1L) pair$team_b[[1L]] else pair$team_a[[1L]]
       away <- if (leg == 1L) pair$team_a[[1L]] else pair$team_b[[1L]]
       slot_home <- if (leg == 1L) pair$slot_b[[1L]] else pair$slot_a[[1L]]
@@ -1392,7 +1399,8 @@ uefa_nl_sim_resolve_stage_pair <- function(
       }
       sampled_rows[[leg]] <- sampled
     }
-    pair_rows <- do.call(rbind, sampled_rows)
+    pair_rows <- if (nrow(official) && any(official$stage_status == "completed"))
+      uefa_nl_sim_bind_rows(sampled_rows) else do.call(rbind, sampled_rows)
     resolution <- uefa_nl_resolve_two_leg_tie(pair_rows, seed = uefa_nl_sim_seed_for(seed, stage = stage_id, tie = pair$tie_id[[1L]], mode = "sampled"), rules = rules, lower_league_team_id = lower_league_team_id)
   } else {
     sampled <- uefa_nl_sim_forecast_match_row(
@@ -1755,6 +1763,24 @@ uefa_nl_sim_pairs_with_unknown_participants <- function(qf_pairs) {
   )
 }
 
+# Each published quarter-final feeds one fixed semifinal side. Only the
+# identity of its simulated winner varies between iterations.
+uefa_nl_sim_drawn_semifinals <- function(quarter_finals, resolutions) {
+  first <- quarter_finals[quarter_finals$leg_number == 1L, , drop = FALSE]
+  if (nrow(first) != 4L || !identical(sort(as.integer(first$semifinal_slot)), 1:4))
+    stop("Official semifinal feeder slots are incomplete", call. = FALSE)
+  first <- first[order(first$semifinal_slot), , drop = FALSE]
+  tie_ids <- vapply(seq_len(4L), function(i)
+    uefa_nl_sim_stage_tie_id(first[i, , drop = FALSE], "league_a_quarter_final", i), character(1))
+  winners <- resolutions$winner_team_id[match(tie_ids, resolutions$tie_id)]
+  if (anyNA(winners) || anyDuplicated(winners))
+    stop("Official semifinal paths require four distinct quarter-final winners", call. = FALSE)
+  data.frame(tie_id = c("semi-final-1", "semi-final-2"), pair_index = 1:2, legs = 1L,
+    team_a = winners[c(1L, 3L)], team_b = winners[c(2L, 4L)],
+    slot_a = c("semi-finalist-1", "semi-finalist-3"), slot_b = c("semi-finalist-2", "semi-finalist-4"),
+    group_a = NA_character_, group_b = NA_character_, stringsAsFactors = FALSE)
+}
+
 uefa_nl_sim_pair_from_results <- function(stage_id, pair_index, pairs, resolutions, winner = TRUE) {
   if (!is.data.frame(pairs) || nrow(pairs) < pair_index) return(NA_character_)
   pair <- pairs[pair_index, , drop = FALSE]
@@ -1960,6 +1986,8 @@ uefa_nl_sim_iteration <- function(
   semi_draw <- NULL
   if (nrow(official_sf)) {
     semi_pairs <- uefa_nl_sim_pairings_from_slots(official_sf, "league_a_semi_final", rules)
+  } else if (qf_complete && nrow(official_qf) && "semifinal_slot" %in% names(official_qf)) {
+    semi_pairs <- uefa_nl_sim_drawn_semifinals(official_qf, qf$resolutions)
   } else if (qf_complete) {
     qf_winners <- data.frame(team_id = qf$resolutions$winner_team_id, stringsAsFactors = FALSE, check.names = FALSE)
     semi_draw <- uefa_nl_draw_semi_finals(qf_winners, seed = uefa_nl_sim_seed_for(seed, iteration = iteration, stage = "semi"), projection_run_id = projection_run_id, rules = rules)

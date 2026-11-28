@@ -74,6 +74,7 @@ phase14_refresh_nl_load <- function() {
   phase14_refresh_nl_source("R/competition/publication_hashes.R", environment)
   phase14_refresh_nl_source("R/competition/team_identity.R", environment)
   phase14_refresh_nl_source("R/competition/uefa_nations_league_adapter.R", environment)
+  phase14_refresh_nl_source("R/competition/nl_stage_capture_refresh.R", environment)
   state_script <- file.path(phase14_refresh_nl_root, "scripts/build_competition_state.R")
   sys.source(state_script, envir = environment)
   for (path in c("R/competition/form.R", "R/competition/nl_forecast_inputs.R", "R/competition/standings.R",
@@ -115,7 +116,7 @@ phase14_refresh_nl_read_source_bundle <- function(environment) {
   row[1L, , drop = FALSE]
 }
 
-phase14_refresh_nl_repin_stage_capture <- function(environment, source_bundle) {
+phase14_refresh_nl_repin_stage_capture <- function(environment, source_bundle, sync_official = FALSE) {
   paths <- environment$phase15_uefa_nl_stage_capture_paths(phase14_refresh_nl_root)
   required <- environment$phase15_uefa_nl_stage_capture_manifest_schema()
   manifest <- utils::read.csv(paths$manifest_path, stringsAsFactors = FALSE, check.names = FALSE, na.strings = "")
@@ -123,6 +124,19 @@ phase14_refresh_nl_repin_stage_capture <- function(environment, source_bundle) {
   capture <- utils::read.csv(paths$capture_path, stringsAsFactors = FALSE, check.names = FALSE, na.strings = "")
   if (!identical(names(manifest), required) || !identical(names(registry), required)) {
     stop("The registered Nations League stage-capture lineage schema is incomplete", call. = FALSE)
+  }
+  candidate <- if (sync_official) environment$nl_stage_capture_candidate(
+    phase14_refresh_nl_root, source_bundle, manifest) else NULL
+  if (!is.null(candidate)) {
+    capture <- candidate$rows
+    manifest$capture_status <- "accepted"
+    manifest$capture_row_count <- nrow(capture)
+    manifest$capture_content_sha256 <- environment$phase13_source_sha256(environment$phase13_publication_csv_bytes(capture))
+    manifest$raw_sha256 <- candidate$artifact$raw_sha256
+    manifest$source_url <- candidate$artifact$source_url
+    manifest$retrieved_at_utc <- candidate$artifact$retrieved_at_utc
+    manifest$parser_commit_sha <- candidate$artifact$parser_commit_sha
+    manifest$validation_status <- "valid_official_match_feed"
   }
   manifest$source_bundle_id <- as.character(source_bundle$bundle_id[[1L]])
   manifest$source_bundle_sha256 <- tolower(as.character(source_bundle$source_bundle_sha256[[1L]]))
@@ -142,12 +156,30 @@ phase14_refresh_nl_repin_stage_capture <- function(environment, source_bundle) {
     manifest,
     paths = paths
   )
-  list(paths = paths, manifest = manifest, registry = registry)
+  list(paths = paths, manifest = manifest, registry = registry, candidate = candidate)
 }
 
 phase14_refresh_nl_write_stage_capture <- function(environment, repin) {
+  if (!is.null(repin$candidate)) {
+    # The controller installs the entire private competition directory in one
+    # transaction. Standalone state refreshes also restore the prior capture
+    # if a write or the independent read-back fails.
+    files <- unlist(repin$paths[c("raw_path", "capture_path", "manifest_path", "registry_path")], use.names = FALSE)
+    originals <- lapply(files, function(path) readBin(path, "raw", file.info(path)$size))
+    complete <- FALSE
+    on.exit(if (!complete) for (i in seq_along(files)) writeBin(originals[[i]], files[[i]]), add = TRUE)
+    raw_tmp <- tempfile(".nl-stage-", tmpdir = dirname(repin$paths$raw_path))
+    on.exit(unlink(raw_tmp), add = TRUE)
+    writeBin(repin$candidate$bytes, raw_tmp)
+    if (!file.rename(raw_tmp, repin$paths$raw_path)) stop("Could not install stage match feed", call. = FALSE)
+    environment$phase13_publication_write_csv(repin$candidate$rows, repin$paths$capture_path)
+  }
   environment$phase13_publication_write_csv(repin$manifest, repin$paths$manifest_path)
   environment$phase13_publication_write_csv(repin$registry, repin$paths$registry_path)
+  if (!is.null(repin$candidate)) {
+    environment$phase15_uefa_nl_read_stage_capture(repin$paths$project_root)
+    complete <- TRUE
+  }
   invisible(TRUE)
 }
 
@@ -216,6 +248,30 @@ phase14_refresh_nl_prepare_candidate <- function(environment, candidate) {
   if (is.null(candidate$all_senior_form) ||
       (is.data.frame(candidate$all_senior_form) && !nrow(candidate$all_senior_form) && !ncol(candidate$all_senior_form))) {
     candidate$all_senior_form <- phase14_refresh_nl_empty_schema(form_columns)
+  }
+  # At the end of the league phase every fixture has a result. Keep CSV
+  # headers so consumers can read the valid zero-forecast state on disk.
+  if (is.data.frame(candidate$forecast$forecasts) && !ncol(candidate$forecast$forecasts)) {
+    lineage <- setdiff(environment$phase14_forecast_batch_status_columns(), "row_sha256")
+    candidate$forecast$forecasts <- phase14_refresh_nl_empty_schema(c(lineage,
+      "raw_probability_view", "primary_probability_view", "p_home_raw", "p_draw_raw", "p_away_raw",
+      "p_home", "p_draw", "p_away", "expected_home_goals", "expected_away_goals", "modal_home_goals",
+      "modal_away_goals", "modal_score_probability", "score_distribution_id", "score_support_min",
+      "score_support_max", "score_cell_count", "raw_tail_mass", "top10_scoreline_mass", "top10_omitted_mass",
+      "entropy_nats", "max_outcome_probability", "home_goals_p10", "home_goals_p90", "away_goals_p10",
+      "away_goals_p90", "uncertainty_status", "calculation_method", "seed_status", "simulation_count_status",
+      "monte_carlo_seed", "monte_carlo_count", "row_sha256"))
+    candidate$forecast$forecast_top10 <- phase14_refresh_nl_empty_schema(c("edition_id", "fixture_id",
+      "match_id", "score_distribution_id", "rank", "home_goals", "away_goals", "probability",
+      "top10_scoreline_mass", "top10_omitted_mass", "model_release_id", "release_manifest_sha256",
+      "release_selector_sha256", "model_id", "model_sha256", "calibrator_id", "calibrator_sha256",
+      "model_data_cutoff", "feature_cutoff_utc", "active_predictors", "dropped_predictors_with_reason",
+      "row_sha256"))
+  }
+  if (is.data.frame(candidate$model_form) && !ncol(candidate$model_form)) {
+    model_form_columns <- append(form_columns, c("xgf_ewma", "xga_ewma", "xgd_ewma"), after = match("xgd", form_columns))
+    candidate$model_form <- phase14_refresh_nl_empty_schema(append(model_form_columns,
+      "source_scope", after = match("source_id", model_form_columns)))
   }
   if (is.null(candidate$standings_reconciliation) ||
       (is.data.frame(candidate$standings_reconciliation) && !nrow(candidate$standings_reconciliation) && !ncol(candidate$standings_reconciliation))) {
@@ -380,7 +436,7 @@ phase14_refresh_nl_main <- function(args = phase14_refresh_nl_args,
   environment$phase14_validate_competition_state_bundle(candidate)
   if (!identical(candidate$candidate_status, "valid"))
     stop("Nations League state candidate is invalid: ", candidate$failure_reason, call. = FALSE)
-  repin <- phase14_refresh_nl_repin_stage_capture(environment, source_bundle)
+  repin <- phase14_refresh_nl_repin_stage_capture(environment, source_bundle, sync_official = TRUE)
   written_state <- NULL
   installed_hash <- NULL
   if (!isTRUE(options$dry_run)) {
