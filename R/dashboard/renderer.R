@@ -1709,6 +1709,23 @@ phase17_render_metadata <- function(metadata) {
                                                       phase17_display_value(metadata[[field]]), '</dd>'), character(1)), collapse = "")
 }
 
+# Pre-draw editions show which publication inputs are ready instead of
+# repeating the same inactive notice in every section.
+phase17_pre_draw_readiness <- function(metadata) {
+  value <- function(field) phase17_public_scalar(metadata[[field]])
+  step <- function(done, label, detail) paste0('<li><span class="', if (done) 'xg-ok">&#10003;' else 'xg-todo">&#9675;',
+    '</span><span>', phase17_html_escape(label), '</span><code>', phase17_html_escape(detail), '</code></li>')
+  paste0('<section id="readiness" class="panel xg-readiness"><h2>Forecast readiness</h2><p>',
+    phase17_html_escape(if (nzchar(value("forecast_readiness"))) value("forecast_readiness") else "Awaiting accepted official structure and fixtures"),
+    '. Forecasting starts automatically once every input below is accepted.</p><ul class="xg-check">',
+    step(nzchar(value("ruleset_version")), "Competition rules encoded", if (nzchar(value("ruleset_version"))) value("ruleset_version") else "pending"),
+    step(nzchar(value("model_release_id")), "Match model released", if (nzchar(value("model_release_id"))) value("model_release_id") else "pending"),
+    step(identical(value("source_status"), "accepted"), "Official source bundle accepted", if (nzchar(value("source_bundle_id"))) value("source_bundle_id") else "pending"),
+    step(FALSE, "Official group draw", "awaiting UEFA"),
+    step(FALSE, "Fixtures and kickoff times", "awaiting UEFA"),
+    '</ul></section>')
+}
+
 render_phase17_dashboard <- function(payload, route = NULL) {
   phase17_validate_payload(payload)
   metadata <- payload$metadata
@@ -1751,10 +1768,12 @@ render_phase17_dashboard <- function(payload, route = NULL) {
     'dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px}dd{margin:0;overflow-wrap:anywhere}.credits{overflow-wrap:anywhere}',
     '@media(max-width:640px){main{padding:16px}h1{font-size:24px}.filters{display:grid;grid-template-columns:1fr}.filters label,.filters select{width:100%;box-sizing:border-box}nav{display:grid;grid-template-columns:1fr 1fr}.table-scroll{max-width:calc(100vw - 34px)}}',
     '@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}',
-    '</style></head><body><main data-route="', phase17_html_escape(route), '">',
+    '</style></head><body><main data-route="', phase17_html_escape(route), '" data-lifecycle="', phase17_html_escape(lifecycle), '">',
     '<header class="panel"><h1>', phase17_html_escape(title), '</h1><p id="dashboard-status" role="status">',
     phase17_html_escape(state_label), '</p></header>', warning_html,
-    '<nav aria-label="Dashboard sections">', nav, '</nav>', if (!pre_draw) phase17_render_filter_toolbar(payload), sections,
+    if (pre_draw) phase17_pre_draw_readiness(metadata) else "",
+    '<nav aria-label="Dashboard sections">', nav, '</nav>', if (!pre_draw) phase17_render_filter_toolbar(payload),
+    if (pre_draw) paste0('<div class="xg-pending"><h2>Sections that open after the draw</h2><div class="xg-pending-grid">', sections, '</div></div>') else sections,
     '<details id="source-lineage"><summary>Source, model, and refresh lineage</summary><dl>', phase17_render_metadata(metadata), '</dl></details>',
     '<details id="data-credits"><summary>Data credits</summary><div class="credits">', phase17_html_escape(phase17_canonical_json(payload$credits)), '</div></details>',
     '<script id="dashboard-data" type="application/json">', payload_json, '</script>',

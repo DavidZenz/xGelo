@@ -72,22 +72,158 @@ phase21_render_metadata <- function(metadata) {
       paste(rows(details), collapse = ""), '</dl></details>') else "")
 }
 
+# xGelo "Ledger" identity shared by every non-WC dashboard. All three routes
+# receive the brand bar, the standard forecast-state strip and the theme from
+# here, so the competitions read the same way whatever renderer built them.
+
+phase21_ledger_font_link <- function() {
+  paste0('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">')
+}
+
+phase21_ledger_mark <- function(size = 30L) {
+  paste0('<svg class="xg-mark" width="', size, '" height="', size, '" viewBox="0 0 40 40" aria-hidden="true" focusable="false">',
+    '<rect x="1" y="1" width="38" height="38" rx="6" fill="#ffffff"/>',
+    '<polyline points="7,29 12,29 12,24 18,24 18,26 23,26 23,16 28,16 28,12 33,12" fill="none" stroke="#121722" stroke-width="2.6" stroke-linejoin="round"/>',
+    '<circle cx="33" cy="12" r="3.4" fill="#2d5be3"/></svg>')
+}
+
+# One of three visitor-facing states, identical across competitions.
+phase21_ledger_state <- function(metadata) {
+  lifecycle <- tolower(phase21_safe_scalar(metadata$lifecycle_state))
+  forecast <- tolower(phase21_safe_scalar(metadata$forecast_status))
+  if (identical(lifecycle, "pre_draw") || identical(forecast, "pre_draw"))
+    return(list(key = "wait", label = "Awaiting draw", note = "Forecasts start once the official groups and fixtures are accepted."))
+  if (lifecycle %in% c("revision_blocked", "blocked") || forecast %in% c("unavailable", "blocked", "suppressed", ""))
+    return(list(key = "hold", label = "Results only", note = "Forecasts are on hold; results and tables stay current."))
+  list(key = "live", label = "Live forecast", note = "Match and tournament probabilities are published.")
+}
+
+phase21_ledger_time_label <- function(value) {
+  value <- phase21_safe_scalar(value)
+  instant <- suppressWarnings(as.POSIXct(value, format = "%Y-%m-%dT%H:%M:%OSZ", tz = "UTC"))
+  if (!nzchar(value) || is.na(instant)) return(value)
+  # Month names are fixed so the published page does not depend on the build machine's locale.
+  month <- month.abb[[as.integer(format(instant, "%m", tz = "UTC"))]]
+  paste0(as.integer(format(instant, "%d", tz = "UTC")), " ", month, format(instant, " %Y, %H:%M UTC", tz = "UTC"))
+}
+
+phase21_ledger_status_strip <- function(metadata) {
+  state <- phase21_ledger_state(metadata)
+  source_as_of <- phase21_safe_scalar(metadata$source_as_of_utc, phase21_safe_scalar(metadata$accepted_data_cutoff_utc, phase21_safe_scalar(metadata$last_refresh_at_utc)))
+  item <- function(label, value, attr = "") paste0('<div class="xg-kv"><span class="xg-lbl">', label, '</span><b', attr, '>', value, '</b></div>')
+  paste0('<div class="xg-status" data-forecast-state="', state$key, '">',
+    '<div class="xg-kv xg-kv-state"><span class="xg-lbl">Status</span><b class="xg-state xg-state-', state$key, '">', phase21_html_escape(state$label), '</b></div>',
+    item("Updated", phase21_html_escape(phase21_ledger_time_label(metadata$last_refresh_at_utc))),
+    item("Source as of", phase21_html_escape(phase21_ledger_time_label(source_as_of))),
+    item("Freshness", phase21_html_escape(metadata$freshness_status %||% "unknown"), ' data-metadata-field="freshness_status"'),
+    '<p class="xg-state-note">', phase21_html_escape(state$note), '</p></div>')
+}
+
 phase21_competition_navigation <- function(edition_id, registry = phase21_default_edition_registry()) {
   rows <- phase21_enabled_registry(registry)
   links <- vapply(seq_len(nrow(rows)), function(i) paste0('<a href="../',
     phase21_html_escape(rows$route_slug[[i]]), '/"',
     if (identical(rows$edition_id[[i]], edition_id)) ' aria-current="page"' else "", '>',
     phase21_html_escape(rows$display_name[[i]]), '</a>'), character(1))
-  paste0('<nav class="competition-navigation" aria-label="Competitions">', paste(links, collapse = ""), '</nav>')
+  paste0('<div class="xg-brandbar"><span class="xg-brand">', phase21_ledger_mark(), '<span class="xg-word">x<em>G</em>elo</span>',
+    '<span class="xg-tagline">open-data football forecasts</span></span>',
+    '<nav class="competition-navigation" aria-label="Competitions">', paste(links, collapse = ""), '</nav></div>')
 }
 
 phase21_competition_navigation_css <- function() {
-  paste0('.competition-navigation{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:0;margin:0 0 12px;overflow:visible}',
-    '.competition-navigation a{display:inline-flex;align-items:center;min-height:44px;max-width:100%;padding:8px 12px;border:1px solid #d9e1ea;border-radius:999px;background:#fff;color:#173f7a;text-decoration:none;font:inherit;font-weight:600;white-space:normal;overflow-wrap:anywhere}',
-    '.competition-navigation a:hover{background:#e8eef7}',
-    '.competition-navigation a[aria-current="page"]{background:#173f7a;border-color:#173f7a;color:#fff}',
-    '.competition-navigation a:focus-visible{outline:3px solid #f2a900;outline-offset:3px}',
-    '@media(max-width:640px){.competition-navigation a{border-radius:12px}}')
+  paste0(
+    # Tokens: ink brand bar, paper ground, one signal blue that also scales probabilities.
+    ':root{--xg-bg:#f6f7f9;--xg-panel:#ffffff;--xg-ink:#121722;--xg-mute:#5b6577;--xg-line:#e2e5eb;--xg-acc:#2d5be3;--xg-acc-dark:#1d3fae;--xg-acc-soft:#eaf0fd;',
+    '--xg-neg:#cf3f35;--xg-neg-soft:#fbeceb;--xg-pos:#1f8a5a;--xg-pos-soft:#e5f4ec;--xg-hold:#a2620b;--xg-hold-soft:#fdf2e1;--xg-draw:#9aa3b2;',
+    '--xg-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--xg-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;color-scheme:light}',
+    'body{font-family:var(--xg-sans);background:var(--xg-bg);color:var(--xg-ink)}',
+    '.xg-brandbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;background:var(--xg-ink);color:#fff;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}',
+    '.xg-brand{display:inline-flex;align-items:center;gap:10px;min-width:0}.xg-word{font-family:var(--xg-mono);font-weight:600;font-size:22px;letter-spacing:-.03em;line-height:1}.xg-word em{font-style:normal;color:#8aa6ff}',
+    '.xg-tagline{font-family:var(--xg-mono);font-size:11.5px;color:#a9b1c1;letter-spacing:.02em}',
+    '.competition-navigation{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;padding:0;margin:0;overflow:visible;border:1px solid #3a4252;border-radius:6px}',
+    '.competition-navigation a,nav.competition-navigation a{display:inline-flex;align-items:center;min-height:40px;max-width:100%;padding:6px 14px;border:0;border-right:1px solid #3a4252;border-radius:0;background:transparent;color:#e5e9f1;text-decoration:none;font:inherit;font-size:13.5px;font-weight:500;white-space:normal;overflow-wrap:anywhere}',
+    '.competition-navigation a:last-child{border-right:0}.competition-navigation a:hover{background:#232a37}',
+    '.competition-navigation a[aria-current="page"]{background:#ffffff;color:var(--xg-ink);font-weight:600}',
+    '.competition-navigation a:focus-visible{outline:3px solid #8aa6ff;outline-offset:2px}',
+    '@media(max-width:640px){.competition-navigation{width:100%}.competition-navigation a{flex:1 1 33%;justify-content:center;text-align:center;padding:6px 8px;font-size:12.5px}.xg-tagline{display:none}}',
+    # Standard status strip.
+    '.non-wc-freshness.xg-topbar{max-width:none;margin:0;padding:0}',
+    '.xg-status{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;background:var(--xg-panel);border-bottom:1px solid var(--xg-line);padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}',
+    '.xg-kv{display:flex;flex-direction:column;justify-content:center;padding:10px 22px 10px 0;margin-right:22px;border-right:1px solid var(--xg-line);min-width:0}',
+    '.xg-lbl{font-family:var(--xg-mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--xg-mute)}',
+    '.xg-kv b{font-family:var(--xg-mono);font-weight:500;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
+    '.xg-state{display:inline-flex;align-items:center;gap:7px}.xg-state:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}',
+    '.xg-state-live{color:var(--xg-pos)}.xg-state-hold{color:var(--xg-hold)}.xg-state-wait{color:var(--xg-mute)}',
+    '.xg-state-note{margin:0;align-self:center;color:var(--xg-mute);font-size:13px;padding:10px 0;flex:1 1 220px}',
+    '#current-freshness-notice:not([hidden]){margin:0;padding:10px max(16px,env(safe-area-inset-left,0px));background:var(--xg-neg-soft);color:var(--xg-neg);border-bottom:1px solid var(--xg-line);font-weight:600}',
+    '@media(max-width:640px){.xg-status{display:grid;grid-template-columns:1fr 1fr;column-gap:14px}.xg-kv{padding:8px 0;margin-right:0;border-right:0}.xg-kv:nth-child(3),.xg-kv:nth-child(4){display:none}.xg-state-note{grid-column:1/-1;padding-top:0}.xg-kpis{grid-template-columns:1fr 1fr}.xg-kpis div{border-bottom:1px solid var(--xg-line)}}',
+    # Shared primitives.
+    '.xg-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--xg-mute);margin:10px 0 0}.xg-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}',
+    '.xg-check{display:grid;border:1px solid var(--xg-line);border-radius:6px;margin:12px 0 0;padding:0;list-style:none;background:var(--xg-panel)}',
+    '.xg-check li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;padding:9px 12px;border-bottom:1px solid var(--xg-line);font-size:14px;align-items:center}.xg-check li:last-child{border-bottom:0}',
+    '.xg-check code{font-family:var(--xg-mono);font-size:12px;color:var(--xg-mute);overflow-wrap:anywhere;text-align:right}',
+    '.xg-ok{color:var(--xg-pos);font-weight:700}.xg-no{color:var(--xg-neg);font-weight:700}.xg-todo{color:var(--xg-mute)}',
+    # Champions League / generic Phase 21 layout.
+    ':root{--ink:var(--xg-ink);--muted:var(--xg-mute);--line:var(--xg-line);--surface:var(--xg-bg);--accent:var(--xg-acc)}',
+    '.shell{max-width:1280px;padding:20px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}',
+    '.shell .hero{border-radius:8px;padding:18px 20px;margin-bottom:14px}.shell .hero h1{font-size:clamp(1.4rem,3vw,1.9rem);font-weight:600;letter-spacing:-.01em;margin:.1rem 0 .4rem}',
+    '.shell .eyebrow{font-family:var(--xg-mono);font-size:11px;color:var(--xg-mute)}',
+    '.xg-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1px solid var(--xg-line);border-radius:6px;margin:14px 0 0;background:var(--xg-panel)}',
+    '.xg-kpis div{padding:10px 14px;border-right:1px solid var(--xg-line);min-width:0}.xg-kpis div:last-child{border-right:0}',
+    '@media(max-width:640px){.shell .xg-kpis{grid-template-columns:1fr 1fr}}.xg-kpis b{display:block;font-family:var(--xg-mono);font-weight:500;font-size:19px;font-variant-numeric:tabular-nums;margin-top:2px;overflow-wrap:anywhere}',
+    '.status-badge{border-radius:4px;font-family:var(--xg-mono);font-weight:500;font-size:11.5px;letter-spacing:.02em;background:var(--xg-acc-soft);color:var(--xg-acc-dark)}',
+    '.status-available{background:var(--xg-pos-soft);color:var(--xg-pos)}.status-blocked,.status-unavailable,.status-unresolved{background:var(--xg-hold-soft);color:var(--xg-hold)}.status-stale{background:var(--xg-neg-soft);color:var(--xg-neg)}.status-pre_draw{background:var(--xg-line);color:var(--xg-mute)}',
+    'nav[aria-label="Dashboard sections"]{display:flex;flex-wrap:wrap;gap:0;padding:0;margin:0 0 14px;border:1px solid var(--xg-line);border-radius:6px;background:var(--xg-panel);overflow:hidden}',
+    'nav[aria-label="Dashboard sections"] a{border:0;border-right:1px solid var(--xg-line);border-radius:0;background:transparent;color:var(--xg-ink);padding:8px 13px;font-size:13.5px;font-weight:500;text-decoration:none}',
+    'nav[aria-label="Dashboard sections"] a[data-status]:not([data-status="available"]){color:var(--xg-mute)}nav[aria-label="Dashboard sections"] a:hover{background:var(--xg-bg)}',
+    '.dashboard-section{border-radius:8px;padding:0;margin:14px 0;overflow:hidden}',
+    '.dashboard-section>.section-heading{padding:12px 16px;border-bottom:1px solid var(--xg-line)}.dashboard-section>.section-heading h2{font-size:15px;font-weight:600}',
+    '.dashboard-section>.section-reason,.dashboard-section>.empty-state,.dashboard-section>.xg-legend{margin:10px 16px}.dashboard-section>.table-scroll{margin-top:0}',
+    '.shell table{font-size:13.5px;min-width:560px}.shell th{background:var(--xg-panel);font-family:var(--xg-mono);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--xg-mute);padding:8px 12px}',
+    '.shell td{padding:7px 12px;font-variant-numeric:tabular-nums}.shell tbody tr:hover td{background:var(--xg-bg)}',
+    '[data-route="champions-league"] #standings tbody tr td:first-child{font-family:var(--xg-mono);box-shadow:inset 3px 0 0 var(--xg-line)}',
+    '[data-route="champions-league"] #standings tbody tr:nth-child(-n+24) td:first-child{box-shadow:inset 3px 0 0 var(--xg-acc)}',
+    '[data-route="champions-league"] #standings tbody tr:nth-child(-n+8) td:first-child{box-shadow:inset 3px 0 0 var(--xg-pos)}',
+    '[data-route="champions-league"] #standings tbody tr:nth-child(8) td,[data-route="champions-league"] #standings tbody tr:nth-child(24) td{border-bottom:2px solid var(--xg-ink)}',
+    '.xg-pending{margin:22px 0 0}.xg-pending>h2{font-size:15px;font-weight:600;margin:0 0 4px}.xg-pending>p{margin:0 0 10px;color:var(--xg-mute);font-size:13.5px}',
+    '.xg-pending-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.xg-pending-grid .dashboard-section{margin:0}',
+    '.xg-pending-grid .dashboard-section>.section-heading{border-bottom:0;padding:10px 12px 4px}.xg-pending-grid .dashboard-section>.section-heading h2{font-size:13.5px}',
+    '.xg-pending-grid .section-reason,.xg-pending-grid .empty-state{margin:0 12px 12px;font-size:12.5px;border:0;padding:0}',
+    '.source-details{margin-top:14px;font-size:13px}.source-details summary{cursor:pointer;font-weight:600}.source-details dd{font-family:var(--xg-mono);font-size:12px;font-weight:400}.credits{font-size:12.5px}',
+    # Nations League renderer: remap its palette and chrome onto the identity.
+    ':root{--paper:var(--xg-bg);--panel:var(--xg-panel);--blue:var(--xg-acc);--blue-dark:var(--xg-acc-dark);--blue-soft:var(--xg-acc-soft);--gold:var(--xg-draw);--green:var(--xg-pos);--danger:var(--xg-neg)}',
+    'header.nl-header{background:var(--xg-panel);padding:18px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px))}',
+    '.nl-header h1{font-size:clamp(22px,3vw,28px);font-weight:600;letter-spacing:-.01em}.nl-header .subhead{color:var(--xg-mute)}.nl-header .subhead strong{color:var(--xg-ink)}',
+    '.nl-header .meta{font-family:var(--xg-mono);font-size:11.5px}',
+    '.hero.nl-hero{gap:0;background:var(--xg-panel);border:1px solid var(--xg-line);border-radius:6px;overflow:hidden}.hero.nl-hero .metric.nl-metric{border:0;border-right:1px solid var(--xg-line);border-bottom:1px solid var(--xg-line);margin-bottom:-1px;box-shadow:none}.nl-metric:last-child{border-right:0}',
+    '.nl-metric .label,.nl-metric span{font-family:var(--xg-mono);font-size:10.5px;letter-spacing:.08em}.nl-metric .value,.nl-metric strong{font-family:var(--xg-mono);font-weight:500;font-size:22px;font-variant-numeric:tabular-nums}',
+    '.nl-metric .note{color:var(--xg-mute);font-size:12px}',
+    '.tabs.nl-tabs{gap:0;border:1px solid var(--xg-line);border-radius:6px;overflow:hidden;background:var(--xg-panel);display:inline-flex;flex-wrap:wrap;max-width:100%}',
+    '.tab.nl-tab{border:0;border-right:1px solid var(--xg-line);border-radius:0;padding:8px 14px;font-family:var(--xg-sans);font-weight:500;font-size:13.5px;background:transparent}.tab.nl-tab:last-child{border-right:0}',
+    '.tab.nl-tab.active,.tab.nl-tab.is-active{background:var(--xg-ink);color:#fff}',
+    '.group-box.nl-group-card,.match-card.nl-match-card,.nl-format-card,.nl-details,.nl-tree-stage,.nl-title-outlook,.nl-prob-summary-card,.euro-table-panel{border-radius:8px;border-color:var(--xg-line)}',
+    '.nl-group-card h3,.nl-group-card .eyebrow,.tree-match-head,.nl-title-heading{font-family:var(--xg-mono)}',
+    '.nl-group-table .heat-cell,.heat-cell{--heat-color:45,91,227;border-radius:4px;font-family:var(--xg-mono);font-weight:500}',
+    '.nl-group-table .heat-cell.promotion{--heat-color:31,138,90}.nl-group-table .heat-cell.relegation{--heat-color:207,63,53}.nl-group-table .heat-cell.playoff{--heat-color:162,98,11}',
+    '.probability-label,.nl-title-value,.nl-finals-value,.num,.xpts-cell,.xgd-cell,.standing-cell,.nl-compact-score{font-family:var(--xg-mono);font-variant-numeric:tabular-nums}',
+    '.wdl{border-radius:2px;overflow:hidden;gap:1px}.wdl span:nth-child(2){background:var(--xg-draw)}.wdl span:nth-child(3){background:var(--xg-neg)}',
+    '.chip{border-radius:4px;background:var(--xg-bg)}.chip.primary{background:var(--xg-acc-soft);border-color:#c5d3f8;color:var(--xg-acc-dark)}',
+    '.tree-match{border-left-color:var(--xg-acc);background:var(--xg-bg);border-radius:0 6px 6px 0}.path-status{border-radius:4px;font-family:var(--xg-mono);font-weight:500}',
+    '.euro-group.league-a{background:#1d3fae}.euro-group.league-b{background:#1f6f4d}.euro-group.league-c{background:#94560c}.euro-group.league-d{background:#5f4396}',
+    '.nl-dashboard{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}',
+    # EURO qualifying (generic Phase 17 renderer).
+    'main[data-route="euro-qualifying"]{max-width:1120px;padding:20px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}',
+    'main[data-route="euro-qualifying"] .panel,main[data-route="euro-qualifying"] section,main[data-route="euro-qualifying"] .filters{border-color:var(--xg-line);border-radius:8px;background:var(--xg-panel)}',
+    'main[data-route="euro-qualifying"] h1{font-size:clamp(22px,3vw,28px);font-weight:600;letter-spacing:-.01em;margin:0 0 4px}',
+    'main[data-route="euro-qualifying"] h2{font-size:15px;font-weight:600;border-top:0;padding-top:0}',
+    'main[data-route="euro-qualifying"] nav[aria-label="Dashboard sections"] a{min-height:0;color:var(--xg-ink)}',
+    'main[data-route="euro-qualifying"] .warning{border-left-color:var(--xg-hold);border-radius:0 8px 8px 0;background:var(--xg-hold-soft)}',
+    'main[data-route="euro-qualifying"] .section-status{border-left-color:var(--xg-line);color:var(--xg-mute)}',
+    'main[data-lifecycle="pre_draw"] .xg-pending-grid section{margin:0;padding:12px}main[data-lifecycle="pre_draw"] .xg-pending-grid h2{font-size:13.5px;margin:0 0 4px}',
+    'main[data-lifecycle="pre_draw"] .xg-pending-grid .section-status{border:0;padding:0;font-size:12.5px}',
+    'main[data-route="euro-qualifying"] button{border-color:var(--xg-ink);border-radius:4px}main[data-route="euro-qualifying"] details{margin-top:12px}',
+    'main[data-route="euro-qualifying"] dd,main[data-route="euro-qualifying"] .credits{font-family:var(--xg-mono);font-size:12px}')
 }
 
 # Static publication must not keep claiming freshness or future kickoff after a
@@ -114,18 +250,42 @@ phase21_freshness_script <- function(metadata) {
     'const b=s.querySelector(".status-badge");if(!live.querySelector("tr")){if(b){b.textContent="No upcoming rows";b.className="status-badge status-unavailable"}if(id==="match_forecasts")document.querySelectorAll("[data-metadata-field=forecast_status]").forEach(x=>{x.textContent="No upcoming forecasts in this snapshot"})}})}refresh();setInterval(refresh,60000)})();</script>')
 }
 
+phase21_ledger_topbar <- function(metadata, registry = phase21_default_edition_registry()) {
+  paste0('<div class="non-wc-freshness xg-topbar">', phase21_competition_navigation(phase21_safe_scalar(metadata$edition_id), registry),
+    phase21_ledger_status_strip(metadata), '<p id="current-freshness-notice" role="status" hidden></p></div>')
+}
+
+phase21_ledger_head <- function() {
+  paste0(phase21_ledger_font_link(), '<style id="non-wc-competition-navigation">', phase21_competition_navigation_css(), '</style>')
+}
+
 phase21_decorate_legacy_html <- function(html, metadata, registry = phase21_default_edition_registry()) {
-  navigation <- phase21_competition_navigation(phase21_safe_scalar(metadata$edition_id), registry)
-  source_as_of <- phase21_safe_scalar(metadata$source_as_of_utc, phase21_safe_scalar(metadata$accepted_data_cutoff_utc, phase21_safe_scalar(metadata$last_refresh_at_utc)))
-  banner <- paste0('<div class="non-wc-freshness" style="max-width:1440px;margin:12px auto;padding:12px 24px">', navigation,
-    '<p>Source as of: ', phase21_html_escape(source_as_of), ' · Last checked: ', phase21_html_escape(metadata$last_refresh_at_utc),
-    ' · Page generated: ', phase21_html_escape(metadata$generated_at_utc), ' (UTC)</p>',
-    '<p>Freshness: <strong data-metadata-field="freshness_status">', phase21_html_escape(metadata$freshness_status %||% "unknown"), '</strong></p>',
-    '<p id="current-freshness-notice" role="status" hidden></p></div>')
-  html <- sub('</head>', paste0('<style id="non-wc-competition-navigation">',
-    phase21_competition_navigation_css(), '</style></head>'), html, fixed = TRUE)
-  html <- sub('<body>', paste0('<body>', banner), html, fixed = TRUE)
+  html <- sub('</head>', paste0(phase21_ledger_head(), '</head>'), html, fixed = TRUE)
+  html <- sub('<body>', paste0('<body>', phase21_ledger_topbar(metadata, registry)), html, fixed = TRUE)
   sub('</body>', paste0(phase21_freshness_script(metadata), '</body>'), html, fixed = TRUE)
+}
+
+phase21_ledger_kpis <- function(metadata, state) {
+  value <- function(field) phase21_safe_scalar(metadata[[field]])
+  cells <- c(
+    if (nzchar(value("completed_result_count"))) c("Results", value("completed_result_count")),
+    if (nzchar(value("upcoming_fixture_count"))) c("Upcoming", value("upcoming_fixture_count")),
+    if (nzchar(value("simulation_count")) && !identical(value("simulation_count"), "0")) c("Simulations", format(as.numeric(value("simulation_count")), big.mark = ",")),
+    c("Forecast", if (identical(state$key, "live")) "Published" else if (identical(state$key, "wait")) "After draw" else "On hold"),
+    c("Source", value("source_status")))
+  cells <- matrix(cells, nrow = 2L)
+  paste0('<div class="xg-kpis">', paste(vapply(seq_len(ncol(cells)), function(i) paste0('<div><span class="xg-lbl">',
+    phase21_html_escape(cells[1L, i]), '</span><b>', phase21_html_escape(cells[2L, i]), '</b></div>'), character(1)), collapse = ""), '</div>')
+}
+
+phase21_render_section_panel <- function(section, route) {
+  section_status <- phase21_status_label(section$status)
+  reason <- if (nzchar(as.character(section$reason %||% ""))) paste0('<p class="section-reason">', phase21_html_escape(section$reason), '</p>') else ""
+  legend <- if (identical(route, "champions-league") && identical(section$id, "standings") && length(section$rows))
+    '<p class="xg-legend"><span><i style="background:var(--xg-pos)"></i>1–8 round of 16</span><span><i style="background:var(--xg-acc)"></i>9–24 knockout play-off</span><span><i style="background:var(--xg-line)"></i>25–36 eliminated</span></p>' else ""
+  paste0('<section id="', phase21_html_escape(section$id), '" class="dashboard-section" data-status="', phase21_html_escape(section$status), '">',
+         '<div class="section-heading"><h2>', phase21_html_escape(section$label), '</h2><span class="status-badge status-', phase21_html_escape(section$status), '" role="status">', phase21_html_escape(section_status), '</span></div>',
+         reason, if (!length(section$rows) && nzchar(section$reason %||% "")) "" else phase21_render_table(section), legend, '</section>')
 }
 
 phase21_render_dashboard <- function(payload, route = NULL) {
@@ -133,23 +293,28 @@ phase21_render_dashboard <- function(payload, route = NULL) {
   route <- phase21_html_escape(route %||% "")
   title <- phase21_html_escape(payload$metadata$competition_display_name %||% payload$edition_id)
   status <- phase21_html_escape(phase21_status_label(payload$metadata$source_status %||% payload$metadata$lifecycle_state))
-  nav <- vapply(payload$sections, function(section) paste0('<a href="#', phase21_html_escape(section$id), '">', phase21_html_escape(section$label), '</a>'), character(1))
-  panels <- vapply(payload$sections, function(section) {
-    section_status <- phase21_status_label(section$status)
-    reason <- if (nzchar(as.character(section$reason %||% ""))) paste0('<p class="section-reason">', phase21_html_escape(section$reason), '</p>') else ""
-    paste0('<section id="', phase21_html_escape(section$id), '" class="dashboard-section" data-status="', phase21_html_escape(section$status), '">',
-           '<div class="section-heading"><h2>', phase21_html_escape(section$label), '</h2><span class="status-badge status-', phase21_html_escape(section$status), '" role="status">', phase21_html_escape(section_status), '</span></div>',
-           reason, if (!length(section$rows) && nzchar(section$reason %||% "")) "" else phase21_render_table(section), '</section>')
-  }, character(1))
+  state <- phase21_ledger_state(payload$metadata)
+  nav <- vapply(payload$sections, function(section) paste0('<a href="#', phase21_html_escape(section$id), '" data-status="', phase21_html_escape(section$status), '">', phase21_html_escape(section$label), '</a>'), character(1))
+  # Sections with content lead; sections waiting on readiness gates collapse
+  # into one compact grid so visitors see what exists before what does not.
+  ready <- vapply(payload$sections, function(section) identical(section$status, "available") || length(section$rows) > 0L, logical(1))
+  panels <- vapply(payload$sections, phase21_render_section_panel, character(1), route = route)
+  pending <- if (any(!ready)) paste0('<div class="xg-pending"><h2>Not available yet</h2><p>', phase21_html_escape(state$note),
+    '</p><div class="xg-pending-grid">', paste(panels[!ready], collapse = ""), '</div></div>') else ""
   json <- if (requireNamespace("jsonlite", quietly = TRUE)) jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null", na = "null", dataframe = "rows", digits = 16, pretty = FALSE) else "{}"
   json <- phase21_json_script_escape(json)
   paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">',
          '<title>', title, '</title><style>',
          ':root{color-scheme:light;--ink:#132238;--muted:#5b6b7f;--line:#d9e1ea;--surface:#f5f8fb;--accent:#173f7a}',
-         '*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--surface)}',
-         '.shell{max-width:1440px;margin:auto;padding:24px}.hero{background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px;margin-bottom:18px}.eyebrow{color:var(--muted);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}.hero h1{margin:.2rem 0 .5rem;font-size:clamp(1.7rem,4vw,2.6rem)}.status-badge{display:inline-flex;align-items:center;border-radius:999px;padding:.2rem .65rem;font-size:.8rem;font-weight:650;background:#e8eef7;color:var(--accent)}.status-blocked,.status-unavailable,.status-unresolved,.status-stale{background:#fff0e8;color:#8e3b16}.status-available{background:#e6f5eb;color:#1c6336}.status-pre_draw{background:#fff8d9;color:#775d00}',
-         'nav{display:flex;gap:.5rem;overflow:auto;padding:4px 0 16px;scrollbar-width:thin}nav a{color:var(--accent);white-space:nowrap;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.4rem .7rem;background:#fff}nav a:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #f2a900;outline-offset:2px}.metadata-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0 0}.metadata-grid dt{color:var(--muted);font-size:.78rem;text-transform:capitalize}.metadata-grid dd{margin:0;font-weight:600;overflow-wrap:anywhere}.dashboard-section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:18px 0;scroll-margin-top:12px}.section-heading{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.section-heading h2{margin:0;font-size:1.25rem}.section-reason{color:var(--muted);margin:.7rem 0}.table-scroll{overflow-x:auto;margin-top:12px}table{border-collapse:collapse;width:100%;min-width:640px;font-size:.92rem}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:9px 10px}th{background:#f0f4f8;position:sticky;top:0}.empty-state{border:1px dashed var(--line);border-radius:10px;color:var(--muted);padding:14px;margin-top:12px}.credits{color:var(--muted);font-size:.9rem}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media (max-width:700px){.shell{padding:12px}.hero,.dashboard-section{border-radius:12px;padding:16px}.metadata-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}',
-         phase21_competition_navigation_css(), '</style></head><body><main class="shell" data-route="', route, '">', phase21_competition_navigation(payload$edition_id), '<header class="hero"><div class="eyebrow">xGelo competition dashboard</div><h1>', title, '</h1><span class="status-badge">', status, '</span>', phase21_render_metadata(payload$metadata), '<p id="current-freshness-notice" role="status" hidden></p><p class="credits">', phase21_html_escape(paste(unlist(payload$credits), collapse = " · ")), '</p></header><nav aria-label="Dashboard sections">', paste(nav, collapse = ""), '</nav>', paste(panels, collapse = ""), '<script type="application/json" id="dashboard-payload">', json, '</script>', phase21_freshness_script(payload$metadata), '</main></body></html>')
+         '*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--surface)}',
+         '.shell{max-width:1440px;margin:auto;padding:24px}.hero{background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px;margin-bottom:18px}.eyebrow{color:var(--muted);font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}.hero h1{margin:.2rem 0 .5rem;font-size:clamp(1.7rem,4vw,2.6rem)}.status-badge{display:inline-flex;align-items:center;border-radius:999px;padding:.2rem .65rem;font-size:.8rem;font-weight:650;background:#e8eef7;color:var(--accent)}',
+         'nav{display:flex;gap:.5rem;overflow:auto;padding:4px 0 16px;scrollbar-width:thin}nav a{color:var(--accent);white-space:nowrap;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.4rem .7rem;background:#fff}nav a:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.metadata-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 16px;margin:12px 0 0}.metadata-grid dt{color:var(--muted);font-size:.75rem;text-transform:capitalize}.metadata-grid dd{margin:0;font-weight:600;overflow-wrap:anywhere}.dashboard-section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:18px 0;scroll-margin-top:12px}.section-heading{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.section-heading h2{margin:0;font-size:1.25rem}.section-reason{color:var(--muted);margin:.7rem 0}.table-scroll{overflow-x:auto;margin-top:12px}table{border-collapse:collapse;width:100%;min-width:640px;font-size:.92rem}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:9px 10px}th{background:#f0f4f8;position:sticky;top:0}.empty-state{border:1px dashed var(--line);border-radius:10px;color:var(--muted);padding:14px;margin-top:12px}.credits{color:var(--muted);font-size:.9rem}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media (max-width:700px){.shell{padding:12px}.hero,.dashboard-section{border-radius:12px;padding:16px}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}',
+         '</style>', phase21_ledger_head(), '</head><body>', phase21_ledger_topbar(payload$metadata),
+         '<main class="shell" data-route="', route, '" data-forecast-state="', state$key, '"><header class="hero"><div class="eyebrow">Competition dashboard</div><h1>', title, '</h1><span class="status-badge">', status, '</span>',
+         phase21_ledger_kpis(payload$metadata, state),
+         '<details class="source-details"><summary>How we calculate this: source, model and refresh details</summary>', phase21_render_metadata(payload$metadata), '<p class="credits">', phase21_html_escape(paste(unlist(payload$credits), collapse = " · ")), '</p></details></header>',
+         '<nav aria-label="Dashboard sections">', paste(nav, collapse = ""), '</nav>', paste(panels[ready], collapse = ""), pending,
+         '<script type="application/json" id="dashboard-payload">', json, '</script>', phase21_freshness_script(payload$metadata), '</main></body></html>')
 }
 
 phase21_render_route_html <- phase21_render_dashboard
