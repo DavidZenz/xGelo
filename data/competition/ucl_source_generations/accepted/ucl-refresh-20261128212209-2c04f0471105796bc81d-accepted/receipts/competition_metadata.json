@@ -1,7 +1,7 @@
 {
   "schema_version": "phase18-ucl-raw-receipt-v1",
   "resource": "competition_metadata",
-  "bundle_id": "ucl-live-20261128120343",
+  "bundle_id": "ucl-live-20261128212141",
   "raw_retained": false,
   "bytes": 6157,
   "raw_sha256": "22b7a7418007a3e6ec74855ba459afff990134b897c01dd60c6703d88adb4712",

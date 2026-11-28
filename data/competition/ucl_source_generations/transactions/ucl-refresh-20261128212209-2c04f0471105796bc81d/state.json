@@ -1,0 +1,11 @@
+{
+  "schema_version": "phase18-ucl-refresh-transaction-state-v2",
+  "hash_encoding_version": "phase18-canonical-v2",
+  "transaction_generation_id": "ucl-refresh-20261128212209-2c04f0471105796bc81d",
+  "history_sha256": "1e8251551f8d4603d53961fc2a6886dfc964691195bb41abe8aa527b19fe3353",
+  "sidecar_sha256": "",
+  "accepted_status": "accepted",
+  "accepted_generation_id": "ucl-refresh-20261128212209-2c04f0471105796bc81d-accepted",
+  "accepted_generation_sha256": "a519fd385692efbba3ef07ab473a693ba4149fd65348f89be442ef963af8ceb4",
+  "state_sha256": "10c8b75261d4ca6ce9f46d977861bffbe1f60bcfaff88efb8e2c35a791d4bcd4"
+}

@@ -43,6 +43,8 @@ __pycache__/
 # Later generations stay visible so their pointers and payloads can be committed together.
 /data/competition/ucl_source_generations/*/ucl-refresh-2026110[567]*
 /data/competition/ucl_source_generations/*/ucl-refresh-2026111[3456]*
+/data/competition/ucl_source_generations/accepted/ucl-refresh-20261128120410-209de8167dedc8dcb93c-accepted/
+/data/competition/ucl_source_generations/transactions/ucl-refresh-20261128120410-209de8167dedc8dcb93c/
 
 # Provision this exact fitted binary on the refresh host. Its release manifest is tracked.
 /outputs/releases/phase14-open-nb-incumbent-calibrated-v1/model/approved_model.rds
