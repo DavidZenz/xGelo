@@ -2039,7 +2039,8 @@ phase14_validate_competition_state_bundle <- function(
     allowed <- c(expected, phase14_state_bundle_registered_outcomes_inventory())
     manifest_identity <- utils::read.csv(file.path(root, "audit/state_manifest.csv"), nrows = 1L, stringsAsFactors = FALSE)
     if (nrow(manifest_identity) && identical(as.character(manifest_identity$edition_id[[1L]]), "uefa_nations_league_2026_27"))
-      allowed <- c(allowed, "forecast_inputs/elo_ratings.csv", "forecast_inputs/elo_provenance.json")
+      allowed <- c(allowed, "forecast_inputs/elo_ratings.csv", "forecast_inputs/elo_provenance.json",
+        "official_leg_forecasts/forecasts.json")
     unexpected <- relative[!relative %in% allowed]
     if (length(unexpected)) stop("Phase 14 durable state bundle contains an unexpected inventory artifact", call. = FALSE)
     artifacts <- lapply(expected, function(path) {

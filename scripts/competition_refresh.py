@@ -250,13 +250,32 @@ def managed_paths(root):
             Path("outputs/competition/ucl_2026_27"), PUBLIC]
 
 
+def snapshot_copy_function():
+    """Use independent copy-on-write files on APFS when the source supports it."""
+    if sys.platform != "darwin":
+        return shutil.copy2
+    clone = getattr(ctypes.CDLL(None), "clonefile", None)
+    if clone is None:
+        return shutil.copy2
+    clone.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32)
+    clone.restype = ctypes.c_int
+
+    def copy_file(source, destination):
+        if clone(os.fsencode(os.path.realpath(source)), os.fsencode(destination), 0) == 0:
+            return destination
+        return shutil.copy2(source, destination)
+
+    return copy_file
+
+
 def copy_workspace(root, destination):
     # A private snapshot prevents source/state/outcome failures from mutating
     # any accepted input or valid public page in the operator checkout.
+    copy_file = snapshot_copy_function()
     for relative in ("R", "scripts", ".planning", "data", "outputs/competition", "outputs/releases", "docs/competitions"):
         src = root / relative
         if src.exists():
-            shutil.copytree(src, destination / relative,
+            shutil.copytree(src, destination / relative, copy_function=copy_file,
                             ignore=shutil.ignore_patterns(".git", "__pycache__", "*.lock", "checkpoints"))
     for name in ("renv.lock", "DESCRIPTION"):
         if (root/name).is_file():

@@ -20,6 +20,17 @@ from test_refresh_review import review_batch, seal_review_batch, utc
 
 
 class RetainedRecoveryTests(unittest.TestCase):
+    def test_snapshot_and_source_can_be_changed_independently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, clone = Path(tmp)/"source", Path(tmp)/"clone"
+            source.write_bytes(b"accepted")
+            refresh.snapshot_copy_function()(source, clone)
+            self.assertEqual(clone.read_bytes(), source.read_bytes())
+            clone.write_bytes(b"candidate")
+            self.assertEqual(source.read_bytes(), b"accepted")
+            source.write_bytes(b"new source")
+            self.assertEqual(clone.read_bytes(), b"candidate")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
