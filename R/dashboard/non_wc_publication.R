@@ -117,9 +117,10 @@ phase21_non_wc_prepare_national_payloads <- function(bundles, now_utc) {
     p$metadata$forecast_readiness <- if (identical(p$metadata$lifecycle_state, "pre_draw"))
       "Awaiting accepted official structure and fixtures" else "Accepted production inputs"
     if (identical(p$metadata$lifecycle_state, "pre_draw")) {
-      reason <- "Forecasting is inactive until the official EURO groups and fixtures are accepted. This is a readiness placeholder; no schedule or probabilities are inferred."
+      reason <- "Fixtures and forecasts will appear once the official qualifying groups and schedule are accepted."
       p$metadata$source_capture_warnings <- p$metadata$warnings
-      p$metadata$warnings <- reason
+      draw <- phase21_safe_scalar(p$metadata$official_draw_date)
+      p$metadata$warnings <- if (nzchar(draw)) paste("Scheduled draw date", draw, "·", reason) else reason
       for (section_id in setdiff(names(p$sections), "overview")) p$sections[[section_id]]$reason <- reason
     }
     normalized <- phase21_normalize_phase17_payload(p, registry[registry$edition_id == id, , drop = FALSE], "non-wc-stage")

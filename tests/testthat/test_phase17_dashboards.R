@@ -222,6 +222,7 @@ test_that("payload sections|metadata|pre_draw|blocked|credits", {
   euro <- api$phase17_payload_euro(api$phase17_fixture_bundle("uefa_euro_2028_qualifying"))
   euro_html <- api$render_phase17_dashboard(euro)
   expect_true(grepl("Pre-draw", euro_html, fixed = TRUE))
+  expect_false(grepl('<form id="dashboard-filters"', euro_html, fixed = TRUE))
   expect_false(grepl("fixture-001", euro_html, fixed = TRUE))
   blocked <- nl
   blocked$lifecycle_state <- "revision_blocked"
@@ -332,11 +333,25 @@ test_that("Nations League outlook renders accepted probability bars and projecte
   html <- api$render_phase17_dashboard(api$phase17_payload_nations_league(bundle))
   expect_true(all(vapply(c(
     "data-nl-tab=\"tree\"", "Rank probability outlook", "probbar", "Promotion", "Who wins the Nations League?",
-    "Projected Nations League progression", "League A quarter-finals", "League C / D play-off", "Home path",
+    "Nations League knockout stages", "League A quarter-finals", "League C / D play-off", "Home path",
     "Projected participant slots are unresolved"
   ), grepl, logical(1), x = html, fixed = TRUE)))
   expect_true(grepl('<th scope="col">Status</th>', html, fixed = TRUE))
   expect_false(grepl('<th scope="col">State</th>', html, fixed = TRUE))
+  # A published draw adds factual fixtures, while simulated slots stay in the tree.
+  official <- transform(bundle$artifacts$tournament_tree, stage_status = "official",
+    resolution_status = "official", source_fixture_id = "official-2", source_artifact_id = "uefa-capture",
+    leg_number = 2L, scheduled_at_utc = "2027-03-28T18:45:00Z")
+  bundle$artifacts$tournament_tree <- official
+  payload <- api$phase17_payload_nations_league(bundle)
+  context <- api$phase17_public_context(payload)
+  fixtures <- api$phase17_nl_render_fixtures(payload, context)
+  expect_match(fixtures, "League A quarter-finals · Leg 2", fixed = TRUE)
+  expect_match(fixtures, "18:45 UTC", fixed = TRUE)
+  expect_match(fixtures, "Forecast unavailable", fixed = TRUE)
+  tree <- api$phase17_nl_render_tree(payload, context)
+  expect_match(tree, "Official fixture · Leg 2", fixed = TRUE)
+  expect_false(grepl("Candidate 01", tree, fixed = TRUE))
 })
 
 test_that("public section projection keeps provenance out of both dashboards", {

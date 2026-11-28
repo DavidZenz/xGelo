@@ -97,6 +97,20 @@ class OperationTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid_file.read_text()), 0)
 
+    def test_runtime_probe_preserves_scheduled_health_even_if_probe_fails(self):
+        base = self.root / "logs/competition-refresh"
+        scheduled = refresh.Run(self.root, "scheduled")
+        scheduled.finish("failed", "fixture schema error")
+        current, alert = [(base / path).read_bytes() for path in ("current.json", "alert.json")]
+        args = refresh.parse_args(["--dry-run"])
+        for error in (None, refresh.RefreshError("missing R")):
+            with mock.patch.object(refresh, "discover_rscript", return_value=("R", "ok"), side_effect=error), \
+                    mock.patch.object(refresh, "recover_install") as recovery:
+                self.assertEqual(refresh.refresh(args, self.root), int(error is not None))
+                recovery.assert_not_called()
+            self.assertEqual((base / "current.json").read_bytes(), current)
+            self.assertEqual((base / "alert.json").read_bytes(), alert)
+
     def test_nonoverlap_lock_preserves_current_run(self):
         lock = self.root/"logs/competition-refresh/refresh.lock"
         with refresh.exclusive_lock(lock):

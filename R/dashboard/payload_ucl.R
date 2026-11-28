@@ -138,6 +138,23 @@ phase21_ucl_partition_forecasts <- function(predictions, now_utc) {
     archived = predictions[times <= now, , drop = FALSE])
 }
 
+# Matches arrive in kickoff order. A club's sequence reads oldest to newest.
+phase21_ucl_club_form <- function(matches, clubs) {
+  finished <- matches[matches$status == "FINISHED" & !is.na(matches$home_score) &
+    !is.na(matches$away_score), , drop = FALSE]
+  if (!nrow(finished)) return(data.frame())
+  margin <- as.integer(finished$home_score) - as.integer(finished$away_score)
+  summaries <- lapply(names(sort(clubs, method = "radix")), function(club) {
+    games <- tail(which(finished$home_club_id == club | finished$away_club_id == club), 5L)
+    if (!length(games)) return(NULL)
+    club_margin <- ifelse(finished$home_club_id[games] == club, margin[games], -margin[games])
+    sequence <- ifelse(club_margin > 0, "W", ifelse(club_margin < 0, "L", "D"))
+    data.frame(Club = unname(clubs[[club]]), Played = length(games),
+      Form = paste(sequence, collapse = " "), stringsAsFactors = FALSE)
+  })
+  do.call(rbind, summaries)
+}
+
 # Display accepted current-state facts independently of model availability.
 # This view never creates forecast, draw, or tournament probability authority.
 phase21_payload_ucl_live_source <- function(current, registry_row = NULL,
@@ -217,9 +234,13 @@ phase21_payload_ucl_live_source <- function(current, registry_row = NULL,
     payload$sections[[id]]$status <- "unavailable"
     payload$sections[[id]]$reason <- reason
   }
-  payload$sections$form$reason <- "Club form is not included in this live source view."
   payload$sections$rank_distributions$reason <- reason
   status <- if (stale) "stale" else "available"
+  form <- phase21_ucl_club_form(matches, clubs)
+  payload$sections$form <- phase21_section("form", "Form", form,
+    if (nrow(form)) status else "unavailable",
+    if (nrow(form)) "Each club’s last five completed league-phase matches, oldest first. W = win, D = draw, L = loss."
+    else "Form will appear after the first confirmed league-phase result.")
   payload$sections$overview <- phase21_section("overview", "Overview", status = status,
     reason = "Accepted fixtures, results and provider standings are available. Forecast sections remain unavailable.")
   payload$sections$standings <- phase21_section("standings", "Standings", standing_rows, status,

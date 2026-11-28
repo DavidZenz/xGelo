@@ -377,6 +377,9 @@ phase17_nl_date_label <- function(value) {
 }
 
 phase17_nl_group_key <- function(row, context) {
+  stage <- phase17_nl_value(row, "stage_id")
+  if (nzchar(stage) && nzchar(phase17_nl_value(row, "source_fixture_id")))
+    return(phase17_nl_stage_label(stage))
   group <- phase17_public_group(row, context)
   if (nzchar(group)) group else "Unassigned group"
 }
@@ -996,6 +999,20 @@ phase17_nl_forecast_for_fixture <- function(payload, fixture_id) {
   if (length(matching)) matching[[1L]] else list()
 }
 
+phase17_nl_official_legs <- function(payload) {
+  rows <- Filter(function(row) {
+    phase17_nl_value(row, "stage_status") %in% c("official", "completed") &&
+      nzchar(phase17_nl_value(row, "source_fixture_id")) && nzchar(phase17_nl_value(row, "source_artifact_id"))
+  }, phase17_nl_extra_rows(payload, "tournament_tree"))
+  rows <- lapply(rows, function(row) {
+    row$fixture_id <- phase17_nl_value(row, "source_fixture_id")
+    row$source_status <- if (identical(row$stage_status, "completed")) "finished" else "scheduled"
+    row
+  })
+  rows[order(vapply(rows, phase17_nl_value, character(1), fields = "scheduled_at_utc"),
+    vapply(rows, phase17_nl_value, character(1), fields = "fixture_id"), method = "radix")]
+}
+
 phase17_nl_fixture_lifecycle <- function(row, now_utc) {
   status <- tolower(phase17_nl_value(row, c("match_status", "source_status", "fixture_status", "status")))
   kickoff <- phase17_nl_value(row, c("confirmed_kickoff_at_utc", "scheduled_at_utc", "kickoff_at_utc"))
@@ -1072,6 +1089,8 @@ phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
     if (nzchar(display)) forecast_chips <- c(forecast_chips, paste0('<span class="chip">', label, ' ', phase17_html_escape(display), '</span>'))
   }
   forecast_status <- tolower(phase17_nl_value(forecast, c("forecast_status", "status")))
+  is_leg <- nzchar(phase17_nl_value(match_row, "stage_id"))
+  if (is_leg && !length(forecast)) forecast_status <- "unavailable"
   forecast_available <- isTRUE(lifecycle$forecast_eligible) && !result &&
     all(vapply(c(forecast_home,forecast_draw,forecast_away),finite_probability,logical(1)))
   forecast_html <- if (length(forecast) && !result && isTRUE(lifecycle$forecast_eligible) && length(forecast_chips)) {
@@ -1080,19 +1099,22 @@ phase17_nl_match_card <- function(payload, row, context, result = FALSE) {
       phase17_nl_css_percentage(forecast_draw), '"></span><span style="width:', phase17_nl_css_percentage(forecast_away), '"></span></div>') else ""
     paste0(wdl, '<div class="chips">', paste(forecast_chips, collapse = ""), '</div>')
   } else if (isTRUE(lifecycle$completed) && nzchar(score_home) && nzchar(score_away)) paste0('<div class="chips"><span class="chip primary">Final ',
-      phase17_html_escape(score), '</span><span class="chip">Fixed in standings</span></div>') else
+      phase17_html_escape(score), '</span>', if (!is_leg) '<span class="chip">Fixed in standings</span>', '</div>') else
     paste0('<div class="chips"><span class="chip">', if (!isTRUE(lifecycle$forecast_eligible)) "Forecast unavailable" else if (forecast_status %in% c("suppressed", "unavailable", "unresolved")) "Forecast unavailable" else "Forecast pending", '</span></div>')
   if (!isTRUE(lifecycle$completed)) forecast_html <- paste0('<div data-nl-forecast-display>',forecast_html,'</div>')
   paste0('<article class="nl-match-card"', phase17_nl_lifecycle_attributes(lifecycle),
          ' data-nl-forecast-available="', if (forecast_available) 'true' else 'false', '" data-filter-team="', phase17_html_escape(paste(unique(c(home, away)), collapse = "|")),
          '" data-filter-group="', phase17_html_escape(group), '" data-filter-matchday="', phase17_html_escape(matchday), '" data-filter-date="', phase17_html_escape(date_label),
          '" data-filter-status="', phase17_html_escape(status_label), '"><div class="match-title">', phase17_html_escape(home), ' vs ',
-         phase17_html_escape(away), '</div><div class="match-meta">', phase17_html_escape(group), ' | ', phase17_html_escape(date_label), ' | ',
+         phase17_html_escape(away), '</div><div class="match-meta">', phase17_html_escape(group),
+         if (is_leg) paste0(" · Leg ", phase17_html_escape(phase17_nl_value(match_row, "leg_number"))),
+         ' | ', phase17_html_escape(date_label),
+         if (is_leg && nchar(date_value) >= 16L) paste0(" ", phase17_html_escape(substr(date_value, 12L, 16L)), " UTC"), ' | ',
          '<span data-nl-current-status>', phase17_html_escape(status_label), '</span></div>', forecast_html, '</article>')
 }
 
 phase17_nl_filter_toolbar <- function(payload, context) {
-  fixtures <- phase17_nl_rows(payload, "fixtures")
+  fixtures <- c(phase17_nl_rows(payload, "fixtures"), phase17_nl_official_legs(payload))
   results <- phase17_nl_rows(payload, "results")
   match_rows <- c(fixtures, results)
   groups <- sort(unique(vapply(match_rows, phase17_nl_group_key, character(1), context = context)), method = "radix")
@@ -1121,14 +1143,15 @@ phase17_nl_filter_toolbar <- function(payload, context) {
 }
 
 phase17_nl_render_fixtures <- function(payload, context) {
-  rows <- phase17_nl_rows(payload, "fixtures")
+  rows <- c(phase17_nl_official_legs(payload), phase17_nl_rows(payload, "fixtures"))
   cards <- if (length(rows)) paste(vapply(rows, function(row) phase17_nl_match_card(payload, row, context, result = FALSE), character(1)), collapse = "") else
     '<div class="nl-empty"><strong>No fixtures available</strong><p>The accepted fixture schedule is not available yet.</p></div>'
   paste0('<section id="fixtures" class="section nl-view" data-nl-view="fixtures"><div class="match-grid nl-match-grid">', cards, '</div></section>')
 }
 
 phase17_nl_render_results <- function(payload, context) {
-  rows <- phase17_nl_rows(payload, "results")
+  rows <- c(Filter(function(row) identical(row$stage_status, "completed"), phase17_nl_official_legs(payload)),
+    phase17_nl_rows(payload, "results"))
   completed <- rows[vapply(rows, function(row) {
     status <- tolower(phase17_nl_value(row, c("match_status", "source_status", "status")))
     home <- phase17_nl_value(row, c("final_home_goals", "home_goals", "regulation_home_goals"))
@@ -1442,8 +1465,12 @@ phase17_nl_tree_stage <- function(stage_id, stage_rows, topology_rows, payload, 
   }
   stage_status <- if (length(stage_rows)) phase17_public_status(phase17_nl_value(stage_rows[[1L]], "stage_status")) else "Unresolved"
   modal_stage <- stage_id %in% c("league_a_semi_final", "league_a_final", "league_a_third_place")
+  official <- vapply(stage_rows, function(row)
+    phase17_nl_value(row, "stage_status") %in% c("official", "completed"), logical(1))
   stage_note <- if (!length(stage_rows)) {
     "Projected slots unresolved"
+  } else if (all(official)) {
+    paste(sum(official), "official fixture(s)")
   } else if (modal_stage) {
     "Most-likely simulated participant path"
   } else if (length(stage_rows) > 1L) {
@@ -1456,8 +1483,8 @@ phase17_nl_tree_stage <- function(stage_id, stage_rows, topology_rows, payload, 
     identity <- phase17_nl_tree_identity(row, stage_id, index)
     status <- phase17_public_status(phase17_nl_value(row, c("resolution_status", "stage_status")))
     if (!nzchar(status)) status <- "Unresolved"
-    card_label <- if (modal_stage) "Modal path" else if (length(stage_rows) > 1L) paste0("Candidate ", sprintf("%02d", index)) else "Projected tie"
-    probability_html <- phase17_nl_tree_probability_html(payload, row, stage_id)
+    card_label <- if (official[[index]]) paste("Official fixture · Leg", phase17_nl_value(row, "leg_number")) else if (modal_stage) "Modal path" else if (length(stage_rows) > 1L) paste0("Candidate ", sprintf("%02d", index)) else "Projected tie"
+    probability_html <- if (!official[[index]]) phase17_nl_tree_probability_html(payload, row, stage_id) else ""
     paste0('<article class="tree-match" data-tie-id="', phase17_html_escape(identity$tie_id), '" data-match-id="', phase17_html_escape(identity$match_id), '" data-slot-home="', phase17_html_escape(identity$home), '" data-slot-away="', phase17_html_escape(identity$away), '"><div class="tree-match-head"><span>', card_label, ' · ', phase17_html_escape(identity$match_id), '</span><span>', phase17_html_escape(status), '</span></div>',
            '<div class="tree-slot"><span class="tree-slot-side">Home</span><strong>', phase17_html_escape(phase17_nl_slot_label(row, "home", context)), '</strong></div>',
            '<div class="tree-slot"><span class="tree-slot-side">Away</span><strong>', phase17_html_escape(phase17_nl_slot_label(row, "away", context)), '</strong></div>', probability_html, '</article>')
@@ -1482,10 +1509,10 @@ phase17_nl_render_tree <- function(payload, context) {
     phase17_nl_tree_stage(stage_id, candidate_rows, topology_rows, payload, context)
   }, character(1)), collapse = "")
   knockout_html <- paste0('<div class="nl-bracket-grid"><div class="nl-bracket-column">', render_stage_group("league_a_quarter_final"), '</div><div class="nl-bracket-column">', render_stage_group("league_a_semi_final"), '</div><div class="nl-bracket-column nl-bracket-final-column">', render_stage_group(c("league_a_final", "league_a_third_place")), '</div></div>')
-  paste0('<section id="tree" class="section nl-view" data-nl-view="tree"><div class="section-heading"><div><p class="eyebrow">Tournament tree</p><h2>Projected Nations League progression</h2></div><p class="section-intro">The accepted simulation follows the knockout path through quarter-finals, semi-finals, and final. Quarter-final cards retain every legal draw candidate; later rounds show the modal participant path.</p></div>',
-         '<div class="nl-tree-note"><strong>How to read this:</strong> the semifinal, final, and third-place cards are the most-likely simulated participant path. The Outlook tab carries the full progression probabilities; rule inputs that are still unresolved remain marked below.</div>',
+  paste0('<section id="tree" class="section nl-view" data-nl-view="tree"><div class="section-heading"><div><p class="eyebrow">Tournament tree</p><h2>Nations League knockout stages</h2></div></div>',
+         '<div class="nl-tree-note">Official fixtures show confirmed pairings. Draw candidates show possible ties before a draw is available. A modal path shows the most frequent simulated pairing for that slot. The Outlook tab gives each team’s progression probabilities.</div>',
          '<div class="nl-tree-block"><h2>League A knockout</h2>', knockout_html, '</div>',
-         '<div class="nl-tree-block"><h2>Promotion / relegation play-offs</h2><p class="nl-table-note">Each stage has four ties. Until an official draw is accepted, cards show possible rank-slot pairings with their modal projected teams; they are draw candidates, not one confirmed bracket. The lower-league team hosts the first leg.</p><div class="nl-tree-grid nl-playoff-grid">', render_stage_group(playoff_order), '</div></div></section>')
+         '<div class="nl-tree-block"><h2>Promotion / relegation play-offs</h2><p class="nl-table-note">Each stage has four two-legged ties. The lower-league team hosts the first leg.</p><div class="nl-tree-grid nl-playoff-grid">', render_stage_group(playoff_order), '</div></div></section>')
 }
 
 phase17_nl_render_outlook <- function(payload, context) {
@@ -1554,12 +1581,14 @@ phase17_nl_render_dashboard <- function(payload, route) {
   fixture_rows <- phase17_nl_rows(payload, "fixtures")
   result_rows <- phase17_nl_rows(payload, "results")
   forecast_rows <- phase17_nl_rows(payload, "match_forecasts")
-  fixture_count <- length(fixture_rows)
+  legs <- phase17_nl_official_legs(payload)
+  fixture_count <- length(fixture_rows) + length(legs)
   forecast_count <- length(forecast_rows)
   forecast_available_count <- sum(vapply(forecast_rows, function(row) {
     tolower(phase17_nl_value(row, c("forecast_status", "status"))) %in% c("available", "projected", "ready")
   }, logical(1)))
   completed_count <- sum(vapply(result_rows, function(row) !is.null(phase17_nl_completed_result(row)), logical(1)))
+  completed_count <- completed_count + sum(vapply(legs, function(row) identical(row$stage_status, "completed"), logical(1)))
   league_count <- length(unique(vapply(definitions, function(definition) phase17_public_scalar(definition$league), character(1))))
   team_count <- length(unique(unname(context$teams[nzchar(context$teams)])))
   rank_rows <- phase17_nl_rows(payload, "projected_outcomes")
@@ -1651,7 +1680,10 @@ render_phase17_dashboard <- function(payload, route = NULL) {
   context <- phase17_public_context(payload)
   sections <- paste(vapply(payload$sections, function(section) phase17_render_section(section, context), character(1)), collapse = "")
   payload_json <- phase17_json_script_escape(rawToChar(phase17_payload_bytes(payload)))
-  state_label <- if (identical(forecast, "available")) "Available" else if (identical(lifecycle, "pre_draw")) "Pre-draw" else "Refresh blocked"
+  pre_draw <- identical(lifecycle, "pre_draw")
+  state_label <- if (pre_draw) "Pre-draw" else paste(
+    if (identical(forecast, "available")) "Available" else "Refresh blocked",
+    tools::toTitleCase(gsub("_", " ", lifecycle)), sep = " - ")
   paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">',
     '<title>', phase17_html_escape(title), '</title><style>',
     'body{font:14px/1.5 Arial,Helvetica,sans-serif;background:#f7f6f2;color:#222;margin:0}',
@@ -1669,12 +1701,12 @@ render_phase17_dashboard <- function(payload, route = NULL) {
     '@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}',
     '</style></head><body><main data-route="', phase17_html_escape(route), '">',
     '<header class="panel"><h1>', phase17_html_escape(title), '</h1><p id="dashboard-status" role="status">',
-    phase17_html_escape(state_label), ' - ', phase17_html_escape(tools::toTitleCase(gsub("_", " ", lifecycle))), '</p></header>', warning_html,
-    '<nav aria-label="Dashboard sections">', nav, '</nav>', phase17_render_filter_toolbar(payload), sections,
+    phase17_html_escape(state_label), '</p></header>', warning_html,
+    '<nav aria-label="Dashboard sections">', nav, '</nav>', if (!pre_draw) phase17_render_filter_toolbar(payload), sections,
     '<details id="source-lineage"><summary>Source, model, and refresh lineage</summary><dl>', phase17_render_metadata(metadata), '</dl></details>',
     '<details id="data-credits"><summary>Data credits</summary><div class="credits">', phase17_html_escape(phase17_canonical_json(payload$credits)), '</div></details>',
     '<script id="dashboard-data" type="application/json">', payload_json, '</script>',
-    '<script>(function(){const root=document;const ids=["filter-section","filter-league-group","filter-team","filter-matchday","filter-status"];const count=root.getElementById("filter-result-count");const sections=[...root.querySelectorAll("[data-section]")];function selected(id){const e=root.getElementById(id);return e?e.value:""}function apply(){const section=selected("filter-section"),group=selected("filter-league-group"),team=selected("filter-team"),day=selected("filter-matchday"),status=selected("filter-status");let visible=0;sections.forEach(s=>{const showSection=!section||s.dataset.section===section;s.hidden=!showSection;if(showSection){[...s.querySelectorAll("tbody tr")].forEach(row=>{const teams=(row.dataset.filterTeam||"").split("|");const show=(!group||row.dataset.filterGroup===group)&&(!team||teams.includes(team))&&(!day||row.dataset.filterMatchday===day)&&(!status||row.dataset.filterStatus===status);row.hidden=!show;if(show)visible++})}});count.textContent=visible?"Showing "+visible+" matching accepted row(s).":"No rows match the selected filters."}ids.forEach(id=>root.getElementById(id).addEventListener("change",apply));root.getElementById("clear-filters").addEventListener("click",()=>{ids.forEach(id=>root.getElementById(id).value="");apply()});apply()})();</script>',
+    '<script>(function(){const root=document;const ids=["filter-section","filter-league-group","filter-team","filter-matchday","filter-status"];const count=root.getElementById("filter-result-count");if(!count)return;const sections=[...root.querySelectorAll("[data-section]")];function selected(id){const e=root.getElementById(id);return e?e.value:""}function apply(){const section=selected("filter-section"),group=selected("filter-league-group"),team=selected("filter-team"),day=selected("filter-matchday"),status=selected("filter-status");let visible=0;sections.forEach(s=>{const showSection=!section||s.dataset.section===section;s.hidden=!showSection;if(showSection){[...s.querySelectorAll("tbody tr")].forEach(row=>{const teams=(row.dataset.filterTeam||"").split("|");const show=(!group||row.dataset.filterGroup===group)&&(!team||teams.includes(team))&&(!day||row.dataset.filterMatchday===day)&&(!status||row.dataset.filterStatus===status);row.hidden=!show;if(show)visible++})}});count.textContent=visible?"Showing "+visible+" matching accepted row(s).":"No rows match the selected filters."}ids.forEach(id=>root.getElementById(id).addEventListener("change",apply));root.getElementById("clear-filters").addEventListener("click",()=>{ids.forEach(id=>root.getElementById(id).value="");apply()});apply()})();</script>',
     '</main></body></html>')
 }
 

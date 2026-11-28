@@ -137,8 +137,9 @@ def interrupted(signum, frame):
 
 
 class Run:
-    def __init__(self, root, trigger="manual"):
+    def __init__(self, root, trigger="manual", dry_run=False):
         self.root = Path(root)
+        self.dry_run = dry_run
         self.base = self.root / "logs/competition-refresh"
         self.base.mkdir(parents=True, exist_ok=True)
         self.id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:8]
@@ -153,7 +154,8 @@ class Run:
         self.save()
 
     def save(self):
-        atomic_json(self.base / "current.json", self.record)
+        if not self.dry_run:
+            atomic_json(self.base / "current.json", self.record)
         atomic_json(self.base / "runs" / (self.id + ".json"), self.record)
 
     def command(self, phase, args, cwd=None, env=None, timeout=7200):
@@ -203,7 +205,7 @@ class Run:
                 atomic_json(self.base / "last-public-success.json", self.record)
             atomic_json(self.base / "alert.json", dict(schema_version=SCHEMA, state=public_state,
                                                        run_id=self.id, observed_at_utc=utcnow()))
-        elif status == "failed":
+        elif status == "failed" and not self.dry_run:
             atomic_json(self.base / "alert.json", dict(schema_version=SCHEMA, state="failed",
                 run_id=self.id, observed_at_utc=utcnow(), phase=self.record["phase"], error=str(error)))
         self.save()
@@ -775,8 +777,9 @@ def refresh(args, root=ROOT):
     run = None
     base = root/"logs/competition-refresh"
     with exclusive_lock(base/"refresh.lock"):
-        recover_install(root, base/"install-journal.json")
-        run = Run(root, "scheduled" if args.scheduled else "manual")
+        if not args.dry_run:
+            recover_install(root, base/"install-journal.json")
+        run = Run(root, "scheduled" if args.scheduled else "manual", dry_run=args.dry_run)
         try:
             run.record["phase"] = "runtime_discovery"
             run.save()

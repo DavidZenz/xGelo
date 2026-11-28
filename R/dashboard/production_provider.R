@@ -237,6 +237,8 @@ phase17_provider_bundle <- function(project_root, edition_id, source, state, out
   state_tables <- state$artifacts
   outcome_tables <- outcomes$artifacts
   metadata <- phase17_provider_metadata(source, state, outcomes, registry, edition_id)
+  if (edition_id == "uefa_euro_2028_qualifying")
+    metadata$official_draw_date <- registry$editions$official_draw_date[registry$editions$edition_id == edition_id]
   local_evidence <- NULL
   if (identical(edition_id, "uefa_nations_league_2026_27")) {
     input <- nl_elo_validate_accepted_state(project_root, source, state, registry$team_identity)

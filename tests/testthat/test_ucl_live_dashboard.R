@@ -44,6 +44,8 @@ test_that("accepted live facts remain available without any forecast authority",
   expect_length(payload$sections$results$rows, 1L)
   expect_true(is.na(payload$sections$fixtures$rows[[1L]]$Score))
   expect_identical(payload$sections$results$rows[[1L]]$Score, "2–1")
+  expect_identical(payload$sections$form$status, "available")
+  expect_setequal(vapply(payload$sections$form$rows, "[[", character(1), "Form"), c("W", "L"))
   expect_identical(payload$sections$match_forecasts$status, "unavailable")
   expect_length(payload$sections$match_forecasts$rows, 0L)
   expect_match(payload$credits$attribution, "Football-Data.org API", fixed = TRUE)
@@ -53,6 +55,20 @@ test_that("accepted live facts remain available without any forecast authority",
   stale <- phase21_payload_ucl_live_source(current, now_utc = "2026-09-22T13:00:00Z")
   expect_identical(stale$sections$standings$status, "stale")
   expect_true(stale$metadata$showing_last_accepted_snapshot)
+})
+
+test_that("club form uses the latest five completed scores from each club's perspective", {
+  ucl_live_test_current()
+  matches <- data.frame(home_club_id = c("b", "a", "a", "b", "a", "b", "a"),
+    away_club_id = c("a", "b", "b", "a", "b", "a", "b"),
+    home_score = c(2, 2, 1, 1, 0, 0, 3), away_score = c(0, 1, 1, 0, 2, 2, 0),
+    status = c(rep("FINISHED", 6), "IN_PLAY"))
+  clubs <- c(a = "Alpha", b = "Beta", c = "Gamma")
+  form <- phase21_ucl_club_form(matches, clubs)
+  expect_equal(form$Club, c("Alpha", "Beta"))
+  expect_equal(form$Played, c(5, 5))
+  expect_equal(form$Form, c("W D L L W", "L D W W L"))
+  expect_equal(nrow(phase21_ucl_club_form(matches[FALSE, ], clubs)), 0L)
 })
 
 test_that("past kickoffs and cancelled fixtures are never upcoming or invented results", {
