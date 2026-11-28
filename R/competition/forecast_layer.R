@@ -1130,6 +1130,7 @@ phase14_forecast_batch_empty_features <- function(
     dropped_predictors_with_reason = dropped,
     model_manifest = if (is.list(manifest)) manifest$row else data.frame(stringsAsFactors = FALSE),
     model_manifest_sha256 = if (is.list(manifest)) manifest$manifest_sha256 else "",
+    model_data_cutoff = phase14_forecast_text(resolved_release$model_data_cutoff, ""),
     feature_evidence_status = "unavailable",
     missing_active_predictors = active,
     xg_evidence_status = "inactive_optional_unavailable",

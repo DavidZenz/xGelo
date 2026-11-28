@@ -246,12 +246,9 @@ phase15_nl_default_inputs <- function(
   names(raw_paths) <- required_resources
   raw_hashes <- vapply(raw_paths, phase15_nl_read_raw_hash, character(1L))
 
-  fixture_payload <- jsonlite::fromJSON(
-    paste(readLines(raw_paths[["fixtures"]], warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
-    simplifyVector = FALSE
-  )
-  phase14_uefa_nl_validate_response(fixture_payload)
-  adapted <- phase14_uefa_nl_adapt_response(fixture_payload)
+  fixture_path <- raw_paths[["fixtures"]]
+  fixture_bytes <- readBin(fixture_path, "raw", n = file.info(fixture_path)$size)
+  adapted <- phase14_uefa_nl_adapt_response(phase14_uefa_nl_decode_raw(fixture_bytes))
   if (!identical(names(adapted$resources), required_resources)) {
     phase15_nl_fail("The Phase 13 adapter returned an unexpected resource contract.")
   }
@@ -552,8 +549,9 @@ phase15_nl_knockout_forecast_handoff <- function(loaded) {
   stage_status$participant_slot_away <- contexts$participant_slot_away
 
   league_forecasts <- phase15_nl_forecast_handoff(state)
-  league_forecasts$stage_id <- "league_phase"
-  league_forecasts$leg_number <- if ("leg_number" %in% names(league_forecasts)) league_forecasts$leg_number else NA_integer_
+  league_forecasts$stage_id <- rep("league_phase", nrow(league_forecasts))
+  if (!"leg_number" %in% names(league_forecasts))
+    league_forecasts$leg_number <- rep(NA_integer_, nrow(league_forecasts))
   league_forecasts$participant_slot_home <- if ("participant_slot_home" %in% names(league_forecasts)) league_forecasts$participant_slot_home else league_forecasts$home_team_id
   league_forecasts$participant_slot_away <- if ("participant_slot_away" %in% names(league_forecasts)) league_forecasts$participant_slot_away else league_forecasts$away_team_id
   league_status <- as.data.frame(state$forecast_status, stringsAsFactors = FALSE, check.names = FALSE)

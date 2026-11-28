@@ -155,6 +155,18 @@ test_that("feature evidence is per fixture, fractional and strictly prior", {
  expect_equal(nrow(api$phase14_forecast_elo_rows_before(ratings,"Alpha","2026-09-02T17:00:00.251Z")),1)
 })
 
+test_that("empty league forecasts require every canonical fixture in the accepted Elo replay", {
+  f <- local_fixture()
+  input <- local_api$nl_elo_build(f$seed, f$results, f$teams, f$as_of, f$policy)
+  fixtures <- f$results["fixture_id"]
+  expect_silent(local_api$nl_elo_validate_forecast_evidence(input, data.frame(), fixtures))
+  incomplete <- rbind(fixtures, data.frame(fixture_id = "future-1"))
+  expect_error(local_api$nl_elo_validate_forecast_evidence(input, data.frame(), incomplete),
+    "missing for unfinished fixtures")
+  expect_error(local_api$nl_elo_validate_forecast_evidence(input, NULL, fixtures),
+    "authority is missing")
+})
+
 test_that("fresh local inputs cannot certify old outcomes or fabricated projection clocks", {
  f <- state_authority_fixture();on.exit(unlink(f$project,recursive=TRUE),add=TRUE)
  meta <- data.frame(state_manifest_sha256=f$state$state_manifest_sha256,source_bundle_sha256=f$source$source_bundle_sha256,generated_at_utc="2026-09-28T11:00:00Z")

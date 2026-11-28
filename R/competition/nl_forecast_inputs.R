@@ -210,7 +210,13 @@ nl_elo_read_validate <- function(project_root, state_root, source, teams, state_
 }
 
 nl_elo_validate_forecast_evidence <- function(input, forecasts, fixtures) {
-  if (!is.data.frame(forecasts) || !nrow(forecasts)) stop("NL accepted forecast authority is missing", call. = FALSE)
+  if (!is.data.frame(forecasts)) stop("NL accepted forecast authority is missing", call. = FALSE)
+  if (!nrow(forecasts)) {
+    completed <- input$ratings$match_id[input$ratings$source_kind == "accepted_nl_result"]
+    if (!length(completed) || !setequal(as.character(fixtures$fixture_id), as.character(completed)))
+      stop("NL accepted forecast authority is missing for unfinished fixtures", call. = FALSE)
+    return(invisible(TRUE))
+  }
   for (i in seq_len(nrow(forecasts))) {
     row <- forecasts[i, , drop = FALSE]; fixture <- fixtures[as.character(fixtures$fixture_id) == as.character(row$fixture_id[[1L]]), , drop = FALSE]
     if (nrow(fixture) != 1L) stop("NL forecast evidence has no unique accepted fixture", call. = FALSE)
