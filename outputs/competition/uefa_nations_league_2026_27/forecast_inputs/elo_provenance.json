@@ -6,7 +6,7 @@
   "policy_decay": "0.995^(days/365)",
   "scope": "Pre-edition national seeds plus accepted NL results only; no claim of all-international post-base coverage",
   "admission_policy": "counts_for_form=true;match_status=completed;base_cutoff<completion<=source_as_of",
-  "as_of_utc": "2026-11-28T12:02:48Z",
+  "as_of_utc": "2026-11-28T21:20:45Z",
   "base_cutoff_utc": "2026-09-24T00:00:00Z",
   "base_latest_evidence_at_utc": "2026-07-19T00:00:00Z",
   "earliest_team_evidence_at_utc": "2026-11-13T21:38:27.071Z",
@@ -16,7 +16,7 @@
   "seed_sha256": "586038c948664a62ee23c760ee3acce61d1dff6f3561b0328498e692abb5dda1",
   "results_sha256": "03942e3dcd732eb099b3078d017a2080a78929304439c56f16a15bf65c8001ef",
   "team_identity_sha256": "b8cca1c3adb7f81e3b67d0c1fd5360e50852100af73f10696c12d1e3d134a499",
-  "source_bundle_sha256": "7c0c20c40e8e662b4c6ffdc691522abeffc9ecf41c7ae77563db4577d678e431",
+  "source_bundle_sha256": "313557fd696bcac81501e524b699d7fa47aac4ce12f64d4c86e3872e0fdab644",
   "ratings_sha256": "9ad6a3892736bf573696a73b719ddc1712c3e31bc5bc67028fa8ac6dbb00e95a",
-  "self_sha256": "bf972ed643012e2b3be019a53903da465ebe5f060df6b28e79dfff949ddd69c5"
+  "self_sha256": "64a74055b09995523a3aebef451d9dbfb79a5733e2be56cc3d67aca32b3be589"
 }
