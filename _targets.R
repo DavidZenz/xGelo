@@ -306,295 +306,217 @@ phase19_targets_passthrough_block <- function(...) {
   }
 }
 
-# Phase 20 UCL target namespace.  This child environment deliberately has only
-# base R plus the UCL/Phase 18 readers as parents; national target helpers are
-# never imported into it.  The target bodies below carry typed blocked and
-# unresolved values instead of manufacturing a schedule, release, or output.
-ucl20_target_runtime_envir <- new.env(parent = baseenv())
-ucl20_target_runtime_envir$setNames <- stats::setNames
-for (ucl20_target_dependency in c(
-  "R/common/phase18_canonical_hash.R",
-  "R/competition/source_contracts.R",
-  "R/competition/ucl_source_acceptance.R",
-  "R/competition/ucl_source_bundle.R",
-  "R/competition/ucl_source_refresh.R",
-  "R/competition/match_state.R",
-  "R/competition/standings.R",
-  "R/competition/uefa_champions_league_rules.R",
-  "R/competition/uefa_champions_league_state.R",
-  "R/competition/uefa_champions_league_simulation.R",
-  "R/competition/uefa_champions_league_outcomes.R",
-  "R/club/identity.R",
-  "R/club/identity_bootstrap.R",
-  "R/club/history_contract.R",
-  "R/club/model_contract.R",
-  "R/club/evaluation_protocol.R",
-  "R/club/clubelo.R",
-  "R/club/rating.R",
-  "R/club/goal_model.R",
-  "R/club/calibration.R",
-  "R/club/evaluation.R",
-  "R/club/release.R"
-)) {
-  sys.source(ucl20_target_dependency, envir = ucl20_target_runtime_envir)
-}
-
-phase20_ucl_target_get <- function(name) {
-  get(name, envir = ucl20_target_runtime_envir, inherits = TRUE)
-}
-
-phase20_ucl_target_blocked <- function(reason_code, message = "") {
-  list(
-    schema_version = "phase20-ucl-target-state-v1",
-    edition_id = "ucl_2026_27", status = "blocked",
-    reason_code = as.character(reason_code), message = as.character(message),
-    authority_mode = "production", fixture_authority = FALSE,
-    production_eligible = FALSE
-  )
-}
-
-phase20_ucl_target_unresolved <- function(reason_code, message = "") {
-  list(
-    schema_version = "phase20-ucl-target-state-v1",
-    edition_id = "ucl_2026_27", status = "unresolved",
-    reason_code = as.character(reason_code), message = as.character(message),
-    authority_mode = "production", fixture_authority = FALSE,
-    production_eligible = FALSE
-  )
-}
-
-phase20_ucl_target_first_issue <- function(...) {
-  values <- list(...)
-  for (value in values) {
-    if (is.list(value) && identical(as.character(value$status), "blocked")) return(value)
-    if (is.list(value) && identical(as.character(value$status), "unresolved")) return(value)
-    if (is.list(value) && identical(as.character(value$status), "production_human_needed")) return(value)
+# Phase 20 uses one fixed production facade. Its helpers close over a base-only
+# namespace and never inherit the national pipeline or serialize model tokens.
+ucl20_target_runtime_envir <- local({
+  candidates <- character()
+  for (frame in rev(sys.frames())) for (field in c("ofile", "file")) {
+    if (!base::exists(field, frame, inherits = FALSE)) next
+    value <- get(field, frame, inherits = FALSE)
+    if (!is.character(value) || length(value) != 1L || is.na(value) || basename(value) != "_targets.R") next
+    if (!grepl("^/", value) && base::exists("owd", frame, inherits = FALSE))
+      candidates <- c(candidates, file.path(get("owd", frame, inherits = FALSE), value))
+    candidates <- c(candidates, value)
   }
-  NULL
-}
-
-phase20_ucl_target_first_blocker <- function(...) {
-  values <- list(...)
-  for (value in values) {
-    if (is.list(value) && identical(as.character(value$status), "blocked")) return(value)
-    if (is.list(value) && identical(as.character(value$status), "production_human_needed")) return(value)
+  candidates <- candidates[file.exists(candidates)]
+  if (!length(candidates)) {
+    script <- targets::tar_path_script()
+    if (is.character(script) && length(script) == 1L && !is.na(script) &&
+        identical(basename(script), "_targets.R") && file.exists(script))
+      candidates <- script
   }
-  NULL
-}
+  if (!length(candidates)) stop("Cannot bind the fixed Phase20 target script", call. = FALSE)
+  root <- dirname(normalizePath(candidates[[1L]], winslash = "/", mustWork = TRUE))
+  namespace <- new.env(parent = baseenv())
+  sys.source(file.path(root, "R/competition/ucl_production_runtime.R"), namespace)
+  if (!identical(namespace$.ucl_runtime_bound_root, root)) stop("CL target/facade roots differ", call. = FALSE)
+  namespace
+})
 
-phase20_ucl_target_cutoff <- function() "2026-09-21T00:00:00Z"
-
-phase20_ucl_target_source <- function() {
-  accepted_root <- file.path(getwd(), "data/competition/accepted")
-  registry_root <- file.path(getwd(), "data/competition/registries")
-  reader <- phase20_ucl_target_get("phase18_read_ucl_refresh_current")
-  current <- tryCatch(
-    reader(accepted_root = accepted_root, registry_root = registry_root),
-    error = function(error) list(error = if (!is.null(error$reason_code)) as.character(error$reason_code) else "no_accepted_current_ucl")
-  )
-  if (is.null(current)) return(phase20_ucl_target_blocked("no_accepted_current_ucl"))
-  if (!is.null(current$error)) return(phase20_ucl_target_blocked(current$error))
-  if (!identical(as.character(current$pointer$accepted_status), "accepted") ||
-      is.null(current$accepted) || is.null(current$accepted$bundle)) {
-    return(phase20_ucl_target_blocked("no_accepted_current_ucl"))
+phase20_ucl_target_safe_path <- function(relative) {
+  if (!is.character(relative) || length(relative) != 1L || is.na(relative) || !nzchar(relative) ||
+      grepl("^/|\\\\|(^|/)\\.\\.?(/|$)", relative)) stop("Unsafe CL target dependency path", call. = FALSE)
+  cursor <- .ucl_runtime_bound_root
+  for (part in strsplit(relative, "/", fixed = TRUE)[[1L]]) {
+    cursor <- file.path(cursor, part); link <- Sys.readlink(cursor)
+    if (length(link) == 1L && !is.na(link) && nzchar(link)) stop("Unsafe CL target dependency symlink", call. = FALSE)
   }
-  list(
-    schema_version = "phase20-ucl-target-source-v1", edition_id = "ucl_2026_27",
-    status = "ready", authority_mode = "production", fixture_authority = FALSE,
-    production_eligible = TRUE, accepted = current$accepted, pointer = current$pointer
-  )
+  cursor
 }
 
-phase20_ucl_target_rules <- function() {
-  contract <- tryCatch(phase20_ucl_target_get(".ucl_rule_contract")(), error = function(error) error)
-  if (inherits(contract, "error")) return(phase20_ucl_target_blocked("rules_evidence_invalid", conditionMessage(contract)))
-  evidence <- contract$evidence
-  draw <- evidence[as.character(evidence$document_id) == "draw_procedure_2026_27", , drop = FALSE]
-  if (nrow(draw) == 1L && !isTRUE(draw$accepted[[1L]])) {
-    return(list(
-      schema_version = "phase20-ucl-target-rules-v1", edition_id = "ucl_2026_27",
-      status = "unresolved", reason_code = "missing_edition_draw_procedure",
-      message = "Edition draw procedure is not accepted; draw-conditioned paths remain suppressed.",
-      evidence = evidence, rules = contract, authority_mode = "production",
-      fixture_authority = FALSE, production_eligible = FALSE
-    ))
+phase20_ucl_target_walk <- function(relative) {
+  path <- phase20_ucl_target_safe_path(relative)
+  if (!file.exists(path) && !dir.exists(path)) return(character())
+  if (!dir.exists(path)) return(relative)
+  children <- list.files(path, all.files = TRUE, no.. = TRUE)
+  unlist(lapply(children, function(name) phase20_ucl_target_walk(paste0(relative, "/", name))), use.names = FALSE)
+}
+
+phase20_ucl_target_registry <- function() {
+  path <- phase20_ucl_target_safe_path("tests/fixtures/phase20/ucl_target_graph_v2.json")
+  registry <- jsonlite::read_json(path, simplifyVector = FALSE)
+  if (!identical(registry$schema_version, "ucl-fixed-target-graph-v2") ||
+      !identical(registry$edition_id, "ucl_2026_27") || registry$controls$simulations != 10000L ||
+      registry$controls$seed != 20260921L || !isTRUE(registry$controls$write) || isTRUE(registry$controls$replay_check))
+    stop("CL target graph/control registry is invalid", call. = FALSE)
+  registry
+}
+
+phase20_ucl_target_inventory <- function() {
+  code <- unique(c("_targets.R", "tests/fixtures/phase20/ucl_target_graph_v2.json", .ucl_runtime_dependencies()))
+  if (any(!file.exists(vapply(code, phase20_ucl_target_safe_path, character(1)))))
+    stop("Fixed CL target code dependency is missing", call. = FALSE)
+  selectors <- c("data/competition/registries/ucl_source_current.json", "data/club/registries/current.json",
+    "data/club/history_current.json", "data/club/fold_protocol_runtime/protocol_current.json", "outputs/releases/club/approved_release.csv")
+  roots <- c("data/competition/provider_acceptance/football_data_org_v4/ucl_2026_27",
+    "data/club/model_protocol", "data/club/production_protocol", "data/club/local_raw",
+    "data/competition/rules/ucl_2026_27_rules_and_draw_evidence.json",
+    "data/competition/rules/reviews/ucl-forecast-policy-v1", "data/competition/rules/reviews/ucl-tournament-joint-view-v1",
+    "data/competition/rules/reviews/ucl-2026-27-draw-readiness-2026-11-05",
+    "data/club/history_sources.csv", "data/club/history_source_scopes.csv", "data/club/history_native_file_inventory.csv")
+  read_pointer <- function(relative) {
+    path <- phase20_ucl_target_safe_path(relative)
+    if (!file.exists(path)) return(NULL)
+    jsonlite::read_json(path, simplifyVector = TRUE)
   }
-  list(
-    schema_version = "phase20-ucl-target-rules-v1", edition_id = "ucl_2026_27",
-    status = "ready", evidence = evidence, rules = contract,
-    authority_mode = "production", fixture_authority = FALSE,
-    production_eligible = TRUE
-  )
-}
-
-phase20_ucl_target_parent_reason <- function(error) {
-  reason <- if (is.list(error) && !is.null(error$reason_code)) as.character(error$reason_code[[1L]]) else "phase19_selector_not_accepted"
-  if (reason %in% c("release_root_invalid", "release_artifact_missing", "release_dependency_missing", "release_preflight_stale")) {
-    reason <- "no_accepted_club_history"
+  safe_id <- function(value) {
+    if (!is.character(value) || length(value) != 1L || is.na(value) ||
+        !grepl("^[A-Za-z0-9][A-Za-z0-9._:-]{0,150}$", value) || grepl("..", value, fixed = TRUE))
+      stop("Unsafe CL target generation reference", call. = FALSE)
+    value
   }
-  reason
-}
-
-phase20_ucl_target_state <- function(source, rules_evidence) {
-  issue <- phase20_ucl_target_first_blocker(source, rules_evidence)
-  if (!is.null(issue)) return(issue)
-  accepted <- source$accepted
-  tables <- accepted$tables %||% accepted$artifacts
-  if (!is.list(tables)) return(phase20_ucl_target_blocked("accepted_source_schema_invalid"))
-  clubs <- tables$clubs %||% tables$teams
-  fixtures <- tables$matches %||% tables$fixtures
-  if (!is.data.frame(clubs) || !is.data.frame(fixtures)) return(phase20_ucl_target_blocked("accepted_source_schema_invalid"))
-  graph <- list(
-    edition_id = "ucl_2026_27", source_bundle_id = as.character(accepted$bundle$bundle_id[[1L]]),
-    authority_mode = "production", fixture_authority = FALSE, production_eligible = TRUE,
-    selector_path = NULL, production_root = NULL, clubs = clubs, fixtures = fixtures,
-    draw_artifact = accepted$draw_artifact %||% if (is.list(accepted$artifacts)) accepted$artifacts$draw_artifact else NULL
-  )
-  state <- tryCatch(
-    phase20_ucl_target_get("ucl_build_state")(graph, rules = rules_evidence$rules, evidence = rules_evidence$evidence,
-                                               state_cutoff_utc = phase20_ucl_target_cutoff()),
-    error = function(error) phase20_ucl_target_blocked("state_build_failed", conditionMessage(error))
-  )
-  if (is.list(state) && identical(as.character(state$status), "blocked")) return(state)
-  state
-}
-
-phase20_ucl_target_forecast_ledger <- function(state) {
-  issue <- phase20_ucl_target_first_blocker(state)
-  if (!is.null(issue)) return(issue)
-  resolver <- tryCatch(phase20_ucl_target_get("phase19_resolve_production_club_release"), error = function(error) NULL)
-  if (is.null(resolver)) return(phase20_ucl_target_blocked("no_accepted_club_history"))
-  release <- tryCatch(resolver(), error = function(error) list(error = phase20_ucl_target_parent_reason(error)))
-  if (!is.null(release$error)) return(phase20_ucl_target_blocked(release$error))
-  ledger <- tryCatch(
-    phase20_ucl_target_get("ucl_build_forecast_ledger")(state, release = release, state_cutoff_utc = phase20_ucl_target_cutoff()),
-    error = function(error) phase20_ucl_target_blocked("ledger_build_failed", conditionMessage(error))
-  )
-  if (!inherits(ledger, "ucl_forecast_ledger")) return(phase20_ucl_target_blocked("ledger_contract_invalid"))
-  phase20_ucl_target_get(".ucl_out_prepare_simulation_ledger")(
-    ledger, graph = state$graph, release = release, cutoff = phase20_ucl_target_cutoff()
-  )
-}
-
-phase20_ucl_target_simulation <- function(state, ledger, rules_evidence) {
-  issue <- phase20_ucl_target_first_blocker(state, ledger, rules_evidence)
-  if (!is.null(issue)) return(issue)
-  raw_draw <- if (is.list(state$graph)) state$graph$draw_artifact else NULL
-  trusted_draw <- tryCatch(
-    phase20_ucl_target_get(".ucl_resolve_trusted_draw_artifact")(
-      raw_draw, rules = rules_evidence$rules, source_bundle_id = state$source_bundle_id
-    ),
-    error = function(error) list(status = "unresolved", reason = "trusted_draw_resolution_failed")
-  )
-  draw <- if (is.list(trusted_draw) && inherits(trusted_draw, "ucl_trusted_draw_artifact")) trusted_draw else NULL
-  simulation <- tryCatch(
-    phase20_ucl_target_get("ucl_run_simulation")(
-      state, ledger = ledger, simulations = 1L, seed = 20260921L,
-      rules = rules_evidence$rules, draw_artifact = draw,
-      draw_authority_mode = "production",
-      information_cutoff_utc = phase20_ucl_target_cutoff()
-    ),
-    error = function(error) phase20_ucl_target_blocked("simulation_failed", conditionMessage(error))
-  )
-  if (identical(as.character(simulation$status), "blocked")) return(phase20_ucl_target_blocked(simulation$reason %||% "simulation_blocked"))
-  list(schema_version = "phase20-ucl-target-simulation-v1", status = simulation$status,
-       state = state, ledger = ledger, simulation = simulation, rules = rules_evidence$rules,
-       draw_artifact = draw,
-       authority_mode = state$authority_mode %||% "production",
-       draw_authority_mode = "production", fixture_authority = isTRUE(state$fixture_authority), production_eligible = FALSE)
-}
-
-phase20_ucl_target_paths <- function(simulation, rules_evidence) {
-  issue <- phase20_ucl_target_first_blocker(simulation, rules_evidence)
-  if (!is.null(issue)) return(issue)
-  run <- simulation$simulation
-  rows <- if (is.data.frame(run$rank_rows) && nrow(run$rank_rows)) run$rank_rows[run$rank_rows$iteration == max(run$rank_rows$iteration), , drop = FALSE] else data.frame()
-  paths <- tryCatch(
-    phase20_ucl_target_get("ucl_enumerate_legal_knockout_paths")(
-      rows, draw_artifact = simulation$draw_artifact %||% NULL, rules = rules_evidence$rules,
-      source_bundle_id = simulation$state$source_bundle_id, seed = 20260921L,
-      authority_mode = simulation$draw_authority_mode %||% "production"
-    ),
-    error = function(error) phase20_ucl_target_blocked("path_enumeration_failed", conditionMessage(error))
-  )
-  if (is.list(paths) && identical(as.character(paths$status), "blocked")) return(paths)
-  list(schema_version = "phase20-ucl-target-paths-v1", status = simulation$status,
-       paths = paths, simulation = run, state = simulation$state, ledger = simulation$ledger,
-       rules = rules_evidence$rules, authority_mode = simulation$authority_mode,
-       fixture_authority = simulation$fixture_authority, production_eligible = FALSE)
-}
-
-phase20_ucl_target_stage_events <- function(paths, rules_evidence) {
-  issue <- phase20_ucl_target_first_blocker(paths, rules_evidence)
-  if (!is.null(issue)) return(issue)
-  run <- paths$simulation
-  events <- if (is.data.frame(run$stage_events)) run$stage_events else data.frame()
-  aggregate <- tryCatch(
-    phase20_ucl_target_get("ucl_aggregate_stage_events")(
-      events, rules = rules_evidence$rules,
-      stage_inputs = c(knockout_play_off = 8L, round_of_16 = 8L, quarter_final = 4L,
-                       semi_final = 2L, final = 1L, champion = 1L),
-      league_bands = c(direct_round_of_16 = 8L, knockout_play_off = 16L, eliminated = 12L),
-      required_stage_ids = c("knockout_play_off", "round_of_16", "quarter_final", "semi_final", "final", "champion")
-    ),
-    error = function(error) phase20_ucl_target_blocked("stage_aggregation_failed", conditionMessage(error))
-  )
-  if (is.list(aggregate) && identical(as.character(aggregate$status), "blocked")) return(aggregate)
-  list(schema_version = "phase20-ucl-target-stage-events-v1", status = paths$status,
-       events = events, stage_events = events, stage_reconciliation = aggregate,
-       paths = paths, state = paths$state, ledger = paths$ledger %||% NULL,
-       rules = rules_evidence$rules, authority_mode = paths$authority_mode,
-       fixture_authority = paths$fixture_authority, production_eligible = FALSE)
-}
-
-phase20_ucl_target_candidate <- function(stage, ledger, simulation) {
-  issue <- phase20_ucl_target_first_blocker(stage, ledger, simulation)
-  if (!is.null(issue)) return(issue)
-  run <- simulation$simulation
-  if (is.data.frame(stage$stage_events)) {
-    run$stage_events <- stage$stage_events
-    run$stage_reconciliation <- stage$stage_reconciliation
+  source <- read_pointer(selectors[[1L]])
+  if (!is.null(source)) for (field in c("transaction_generation_path", "accepted_generation_path")) {
+    value <- source[[field]]
+    if (identical(value, "") && field == "accepted_generation_path") next
+    if (!is.character(value) || length(value) != 1L || is.na(value) ||
+        !grepl("^(accepted|transactions)/[A-Za-z0-9][A-Za-z0-9._:-]{0,150}$", value) || grepl("..", value, fixed = TRUE))
+      stop("Unsafe CL source generation reference", call. = FALSE)
+    roots <- c(roots, paste0("data/competition/ucl_source_generations/", value))
   }
-  candidate <- tryCatch(
-    phase20_ucl_target_get("ucl_validate_outcome_candidate")(
-      list(state = simulation$state, ledger = ledger, simulation = run),
-      rules = simulation$rules, information_cutoff_utc = phase20_ucl_target_cutoff()
-    ),
-    error = function(error) list(valid = FALSE, status = "production_blocked", failures = conditionMessage(error))
-  )
-  candidate
+  identity <- read_pointer(selectors[[2L]])
+  if (!is.null(identity)) roots <- c(roots, paste0("data/club/registries/generations/", safe_id(identity$generation)))
+  history <- read_pointer(selectors[[3L]])
+  if (!is.null(history)) roots <- c(roots, paste0("data/club/history_generations/", safe_id(history$accepted_generation_id)))
+  folds <- read_pointer(selectors[[4L]])
+  if (!is.null(folds)) roots <- c(roots, paste0("data/club/fold_protocol_runtime/generations/", safe_id(folds$generation_id)))
+  selector_path <- phase20_ucl_target_safe_path(selectors[[5L]])
+  if (file.exists(selector_path)) {
+    selected <- utils::read.csv(selector_path, stringsAsFactors = FALSE)
+    if (nrow(selected) != 1L || !all(c("release_id", "release_manifest_path") %in% names(selected)) ||
+        !identical(selected$release_manifest_path[[1L]], paste0(safe_id(selected$release_id[[1L]]), "/release_manifest.csv")))
+      stop("Unsafe CL model selector dependency", call. = FALSE)
+    roots <- c(roots, paste0("outputs/releases/club/", selected$release_id[[1L]]))
+  }
+  requested <- unique(c(code, selectors, roots))
+  relative <- sort(unique(unlist(lapply(requested, phase20_ucl_target_walk), use.names = FALSE)), method = "radix")
+  files <- vapply(relative, phase20_ucl_target_safe_path, character(1), USE.NAMES = FALSE)
+  missing <- sort(requested[!vapply(requested, function(path) file.exists(phase20_ucl_target_safe_path(path)), logical(1))], method = "radix")
+  payload <- list(schema_version = "ucl-target-input-inventory-v2", edition_id = "ucl_2026_27", files = files,
+    file_sha256 = stats::setNames(vapply(files, function(path) digest::digest(file = path, algo = "sha256", serialize = FALSE), character(1)), relative),
+    missing = missing, production_eligible = FALSE, authority_mode = "dependency_inventory_only")
+  payload$inventory_sha256 <- digest::digest(payload, algo = "sha256")
+  payload
 }
 
-phase20_ucl_target_manifest <- function(candidate) {
-  issue <- phase20_ucl_target_first_blocker(candidate)
-  if (!is.null(issue)) return(issue)
-  manifest <- tryCatch(phase20_ucl_target_get("ucl_outcomes_manifest")(candidate), error = function(error) data.frame())
-  if (!is.data.frame(manifest) || nrow(manifest) != 10L) return(phase20_ucl_target_blocked("outcome_manifest_invalid"))
-  list(schema_version = "phase20-ucl-target-manifest-v1", status = candidate$status,
-       candidate = candidate, manifest = manifest, artifact_hashes = candidate$artifact_hashes,
-       artifacts = candidate$artifacts, authority_mode = candidate$authority_mode,
-       fixture_authority = candidate$fixture_authority, production_eligible = FALSE)
+phase20_ucl_target_cutoff <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+
+phase20_ucl_target_plain <- function(value) {
+  if (is.environment(value) || is.function(value) || is.language(value) || isS4(value) ||
+      typeof(value) %in% c("externalptr", "weakref", "promise")) return(FALSE)
+  if (is.list(value) && !all(vapply(value, phase20_ucl_target_plain, logical(1)))) return(FALSE)
+  attrs <- attributes(value)
+  is.null(attrs) || all(vapply(attrs, phase20_ucl_target_plain, logical(1)))
 }
 
-phase20_ucl_target_status <- function(manifest) {
-  issue <- phase20_ucl_target_first_blocker(manifest)
-  if (!is.null(issue)) return(issue)
-  candidate <- manifest$candidate
-  phase20_ucl_target_get("phase20_result_contract")(
-    status = candidate$status, mechanics_complete = candidate$mechanics_complete,
-    original_parent_reason = candidate$original_parent_reason,
-    production_blocked_reason = candidate$production_blocked_reason,
-    normalization_error = candidate$normalization_error, unresolved = candidate$unresolved,
-    artifact_hashes = manifest$artifact_hashes, artifacts = manifest$artifacts,
-    information_cutoff_utc = candidate$information_cutoff_utc,
-    mapped_threat_ids = c("T20-03-01", "T20-03-03", "T20-04-01", "T20-04-02")
-  )
+phase20_ucl_target_snapshot <- function(status, cutoff, inventory, reason_codes = character(),
+    tables = list(), publication = NULL, validated = FALSE, build = list()) {
+  lineage <- list()
+  if (length(tables)) {
+    metadata <- tables$simulation_metadata
+    keep <- c("source_bundle_id", "ruleset_sha256", "model_release_id", "model_sha256", "calibrator_sha256", "information_cutoff_utc")
+    if (!is.data.frame(metadata) || nrow(metadata) != 1L || !all(c(keep, "draw_artifact_sha256") %in% names(metadata)))
+      stop("CL target publication lineage is incomplete", call. = FALSE)
+    lineage <- as.list(metadata[1L, keep, drop = FALSE])
+    lineage$assumptions_policy_sha256 <- metadata$draw_artifact_sha256[[1L]]
+  }
+  result <- list(schema_version = "ucl-target-execution-snapshot-v2", edition_id = "ucl_2026_27", status = status,
+    reason_codes = as.character(reason_codes), information_cutoff_utc = cutoff,
+    input_inventory_sha256 = inventory$inventory_sha256, input_file_sha256 = inventory$file_sha256,
+    persisted_output_validated_at_execution = isTRUE(validated), publication = publication, lineage = lineage,
+    forecast_scope = if (length(tables)) "unconditioned_regulations_prior" else NA_character_,
+    tables = tables, table_sha256 = if (length(tables)) vapply(tables, .ucl_runtime_load()$phase20_ucl_runtime$.ucl_out_artifact_hash, character(1)) else character(),
+    human_needed = isTRUE(build$human_needed), human_needed_reason = if (is.null(build$human_needed_reason)) NA_character_ else as.character(build$human_needed_reason),
+    production_blocked_reason = if (is.null(build$production_blocked_reason)) NA_character_ else as.character(build$production_blocked_reason),
+    original_parent_reason = if (is.null(build$original_parent_reason)) NA_character_ else as.character(build$original_parent_reason),
+    normalization_error = isTRUE(build$normalization_error), production_eligible = FALSE, fixture_authority = FALSE,
+    authority_mode = "non_authoritative_target_snapshot")
+  if (!phase20_ucl_target_plain(result)) stop("CL targets cannot serialize an opaque authority object", call. = FALSE)
+  result$snapshot_sha256 <- digest::digest(result, algo = "sha256")
+  result
 }
 
-phase20_ucl_target_passthrough <- function(value) {
-  issue <- phase20_ucl_target_first_issue(value)
-  if (!is.null(issue)) return(issue)
-  value
+phase20_ucl_target_execute <- function(inventory, files, information_cutoff_utc) {
+  on.exit(rm(list = ls(.ucl_runtime_cache, all.names = TRUE), envir = .ucl_runtime_cache), add = TRUE)
+  actual <- phase20_ucl_target_inventory()
+  if (!identical(actual, inventory) || !identical(as.character(files), inventory$files))
+    stop("CL target dependency inventory changed or was substituted", call. = FALSE)
+  instant <- as.numeric(as.POSIXct(information_cutoff_utc, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
+  if (!is.character(information_cutoff_utc) || length(information_cutoff_utc) != 1L || is.na(instant) ||
+      abs(instant - as.numeric(Sys.time())) > 60) stop("CL target cutoff must be current UTC", call. = FALSE)
+  controls <- phase20_ucl_target_registry()$controls
+  build <- ucl_build_production_outcomes(simulations = controls$simulations, seed = controls$seed,
+    information_cutoff_utc = information_cutoff_utc, write = TRUE, replay_check = FALSE)
+  if (!is.list(build) || !is.character(build$status) || length(build$status) != 1L ||
+      !build$status %in% c("production_blocked", "production_human_needed", "unresolved_draw_procedure", "mechanics_complete", "production_ready") ||
+      length(build$unexpected_failures) || isTRUE(build$normalization_error))
+    stop("CL fixed target execution failed unexpectedly", call. = FALSE)
+  if (!identical(actual, phase20_ucl_target_inventory())) stop("CL target parents changed during execution", call. = FALSE)
+  if (!identical(build$status, "production_ready") || !isTRUE(build$production_eligible)) {
+    reason <- unique(c(build$blocked_reason_codes, build$production_blocked_reason, build$human_needed_reason, build$original_parent_reason))
+    reason <- unique(unlist(strsplit(as.character(reason[!is.na(reason) & nzchar(reason)]), ";", fixed = TRUE), use.names = FALSE))
+    return(phase20_ucl_target_snapshot(build$status, information_cutoff_utc, actual, reason, build = build))
+  }
+  persisted <- ucl_read_production_outcomes()
+  if (!identical(persisted$status, "available") || !ucl_validate_production_outcome_read_result(persisted) ||
+      !identical(persisted$publication, build$publication) ||
+      !identical(persisted$information_cutoff_utc, information_cutoff_utc) ||
+      persisted$tables$simulation_metadata$simulation_count[[1L]] != controls$simulations ||
+      persisted$tables$simulation_metadata$seed[[1L]] != controls$seed)
+    return(phase20_ucl_target_snapshot("production_blocked", information_cutoff_utc, actual, "persisted_output_not_independently_validated"))
+  if (!identical(actual, phase20_ucl_target_inventory())) stop("CL target parents changed during readback", call. = FALSE)
+  phase20_ucl_target_snapshot("production_ready", information_cutoff_utc, actual,
+    tables = persisted$tables, publication = persisted$publication, validated = TRUE, build = build)
+}
+
+phase20_ucl_target_project <- function(execution, view) {
+  if (!is.list(execution) || !identical(execution$schema_version, "ucl-target-execution-snapshot-v2") ||
+      !phase20_ucl_target_plain(execution) || !identical(execution$snapshot_sha256,
+        digest::digest(execution[setdiff(names(execution), "snapshot_sha256")], algo = "sha256")))
+    stop("Invalid plain CL target execution snapshot", call. = FALSE)
+  projections <- phase20_ucl_target_registry()$projection_tables
+  if (!view %in% names(projections)) stop("Unknown CL target projection", call. = FALSE)
+  selected <- unlist(projections[[view]], use.names = FALSE)
+  list(schema_version = "ucl-target-projection-v2", edition_id = "ucl_2026_27", view_id = view, status = execution$status,
+    reason_codes = execution$reason_codes, information_cutoff_utc = execution$information_cutoff_utc,
+    execution_snapshot_sha256 = execution$snapshot_sha256, input_inventory_sha256 = execution$input_inventory_sha256,
+    publication = execution$publication, lineage = execution$lineage,
+    all_table_sha256 = execution$table_sha256, tables = execution$tables[intersect(selected, names(execution$tables))],
+    table_sha256 = execution$table_sha256[intersect(selected, names(execution$table_sha256))],
+    persisted_output_validated_at_execution = execution$persisted_output_validated_at_execution,
+    forecast_scope = execution$forecast_scope, human_needed = execution$human_needed,
+    human_needed_reason = execution$human_needed_reason, original_parent_reason = execution$original_parent_reason,
+    production_blocked_reason = execution$production_blocked_reason,
+    normalization_error = execution$normalization_error, production_eligible = FALSE, fixture_authority = FALSE,
+    authority_mode = "non_authoritative_target_snapshot")
+}
+
+# Close every helper over the same base-parent fixed facade, not globalenv().
+for (ucl20_target_export_name in ls(pattern = "^phase20_ucl_target_", envir = environment())) {
+  ucl20_target_export <- get(ucl20_target_export_name, envir = environment(), inherits = FALSE)
+  environment(ucl20_target_export) <- ucl20_target_runtime_envir
+  assign(ucl20_target_export_name, ucl20_target_export, envir = ucl20_target_runtime_envir)
+  assign(ucl20_target_export_name, ucl20_target_export, envir = environment())
 }
 
 list(
@@ -1832,82 +1754,76 @@ list(
     format = "file"
   ),
 
-  # Phase 20 UCL target namespace (exact ten targets / fifteen directed edges).
-  # Every downstream expression names its immediate parents explicitly so the
-  # targets graph cannot silently bypass an authority or evidence boundary.
+  # Phase 20 UCL target namespace (exact v2 registry: fourteen targets/fourteen edges).
+  # One current fixed-root execution; every old coherent name is a plain projection.
+  tar_target(
+    ucl20_input_inventory,
+    phase20_ucl_target_inventory(),
+    packages = character(), cue = targets::tar_cue(mode = "always")
+  ),
+  tar_target(
+    ucl20_input_files,
+    ucl20_input_inventory$files,
+    format = "file", packages = character()
+  ),
+  tar_target(
+    ucl20_information_cutoff,
+    phase20_ucl_target_cutoff(),
+    packages = character(), cue = targets::tar_cue(mode = "always")
+  ),
+  tar_target(
+    ucl20_execution,
+    phase20_ucl_target_execute(ucl20_input_inventory, ucl20_input_files, ucl20_information_cutoff),
+    packages = character()
+  ),
   tar_target(
     ucl20_accepted_source,
-    phase20_ucl_target_source()
+    phase20_ucl_target_project(ucl20_execution, "ucl20_accepted_source"),
+    packages = character()
   ),
   tar_target(
     ucl20_rules_evidence,
-    phase20_ucl_target_rules()
+    phase20_ucl_target_project(ucl20_execution, "ucl20_rules_evidence"),
+    packages = character()
   ),
   tar_target(
     ucl20_state,
-    {
-      ucl20_accepted_source
-      ucl20_rules_evidence
-      phase20_ucl_target_state(ucl20_accepted_source, ucl20_rules_evidence)
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_state"),
+    packages = character()
   ),
   tar_target(
     ucl20_forecast_ledger,
-    {
-      ucl20_state
-      phase20_ucl_target_forecast_ledger(ucl20_state)
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_forecast_ledger"),
+    packages = character()
   ),
   tar_target(
     ucl20_league_simulation,
-    {
-      ucl20_state
-      ucl20_forecast_ledger
-      ucl20_rules_evidence
-      phase20_ucl_target_simulation(
-        ucl20_state, ucl20_forecast_ledger, ucl20_rules_evidence
-      )
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_league_simulation"),
+    packages = character()
   ),
   tar_target(
     ucl20_knockout_paths,
-    {
-      ucl20_league_simulation
-      ucl20_rules_evidence
-      phase20_ucl_target_paths(ucl20_league_simulation, ucl20_rules_evidence)
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_knockout_paths"),
+    packages = character()
   ),
   tar_target(
     ucl20_stage_events,
-    {
-      ucl20_knockout_paths
-      ucl20_rules_evidence
-      phase20_ucl_target_stage_events(ucl20_knockout_paths, ucl20_rules_evidence)
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_stage_events"),
+    packages = character()
   ),
   tar_target(
     ucl20_outcome_candidate,
-    {
-      ucl20_stage_events
-      ucl20_forecast_ledger
-      ucl20_league_simulation
-      phase20_ucl_target_candidate(
-        ucl20_stage_events, ucl20_forecast_ledger, ucl20_league_simulation
-      )
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_outcome_candidate"),
+    packages = character()
   ),
   tar_target(
     ucl20_outcome_manifest,
-    {
-      ucl20_outcome_candidate
-      phase20_ucl_target_manifest(ucl20_outcome_candidate)
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_outcome_manifest"),
+    packages = character()
   ),
   tar_target(
     ucl20_build_status,
-    {
-      ucl20_outcome_manifest
-      phase20_ucl_target_status(ucl20_outcome_manifest)
-    }
+    phase20_ucl_target_project(ucl20_execution, "ucl20_build_status"),
+    packages = character()
   )
 )

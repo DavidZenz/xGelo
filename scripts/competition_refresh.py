@@ -348,6 +348,16 @@ def resolve_failed_workspace(root, run_id, before, releases):
         raise RefreshError("Retained workspace path/ownership is invalid; no recovery attempted")
     if record.get("managed_inputs_before") != before or record.get("approved_releases_before") != releases:
         raise RefreshError("Accepted inputs or approved releases changed after that failed run; recovery would overwrite newer state")
+    if record.get("cl_outcome_construction_requested"):
+        report = record.get("cl_outcome_build", {})
+        report_path = workspace/"outputs/competition/ucl_2026_27/refresh_build_status.json"
+        completed_cl = any(stage.get("phase") == "champions_league_outcomes" and stage.get("exit_code") == 0
+                           for stage in record.get("stages", []))
+        if (not completed_cl or report.get("status") not in ("available", "blocked") or
+                report.get("diagnostic_only") is not True or report.get("forecast_authority_granted") is not False or
+                not report_path.is_file() or report_path.is_symlink() or
+                record.get("cl_outcome_build_report_sha256") != sha(report_path)):
+            raise RefreshError("CL construction did not complete validation; this retained workspace cannot skip that failed stage")
     return workspace
 
 
@@ -379,6 +389,59 @@ def restore_missing_recovery_inputs(root, workspace, before, releases):
             raise RefreshError("Restored recovery dependency differs from its recorded hash: " + relative)
         restored.append(relative)
     return restored
+
+
+def read_cl_build_diagnostic(workspace, requested_simulations, started_at, now=None):
+    """Validate diagnostic dispatch. R independently checks model authority."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    workspace = Path(workspace)
+    relative = Path("outputs/competition/ucl_2026_27/refresh_build_status.json")
+    path = workspace/relative
+    if (not path.is_file() or path.is_symlink() or path.stat().st_size > 32768 or
+            not path.resolve().is_relative_to(workspace.resolve()) or
+            any((workspace/parent).is_symlink() for parent in relative.parents)):
+        raise RefreshError("CL build diagnostic is missing or unsafe")
+    report = read_json(path)
+    fields = {"schema_version", "edition_id", "diagnostic_only", "status", "reason_codes",
+              "requested_simulations", "seed", "requested_cutoff_utc", "completed_at_utc",
+              "publication_manifest_sha256", "source_bundle_sha256", "model_release_id", "forecast_authority_granted"}
+    if (not isinstance(report, dict) or set(report) != fields or
+            report.get("schema_version") != "ucl-refresh-build-report-v1" or
+            report.get("edition_id") != "ucl_2026_27" or report.get("diagnostic_only") is not True or
+            report.get("forecast_authority_granted") is not False or
+            type(report.get("requested_simulations")) is not int or
+            report["requested_simulations"] != requested_simulations or
+            type(report.get("seed")) is not int or report["seed"] != 20260921):
+        raise RefreshError("CL build diagnostic schema or controls differ")
+    times = []
+    for field in ("requested_cutoff_utc", "completed_at_utc"):
+        value = report.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", value):
+            raise RefreshError("CL build diagnostic timestamp is not canonical UTC")
+        try:
+            times.append(dt.datetime.fromisoformat(value.replace("Z", "+00:00")))
+        except ValueError as error:
+            raise RefreshError("CL build diagnostic timestamp is invalid") from error
+    if not (started_at-dt.timedelta(seconds=5) <= times[0] <= times[1] <= now+dt.timedelta(seconds=300)) or now-times[1] > dt.timedelta(minutes=5):
+        raise RefreshError("CL build diagnostic does not belong to this fresh execution")
+    reasons = report.get("reason_codes")
+    if (not isinstance(reasons, list) or len(reasons) > 32 or
+            any(not isinstance(reason, str) or not re.fullmatch(r"[A-Za-z0-9_:-]{1,128}", reason) for reason in reasons) or
+            len(set(reasons)) != len(reasons)):
+        raise RefreshError("CL build diagnostic blocked reasons are invalid")
+    if report["status"] == "blocked":
+        if not reasons or any(report[key] is not None for key in
+                ("publication_manifest_sha256", "source_bundle_sha256", "model_release_id")):
+            raise RefreshError("Blocked CL build diagnostic cannot claim a generation")
+    elif report["status"] == "available":
+        if (reasons or any(not isinstance(report[key], str) or not re.fullmatch(r"[0-9a-f]{64}", report[key])
+                for key in ("publication_manifest_sha256", "source_bundle_sha256")) or
+                not isinstance(report["model_release_id"], str) or not report["model_release_id"] or
+                len(report["model_release_id"]) > 256):
+            raise RefreshError("Available CL build diagnostic lacks an exact generation identity")
+    else:
+        raise RefreshError("CL construction failed; no candidate may be installed")
+    return report
 
 
 def validate_nl_forecast_input_evidence(payload, now):
@@ -935,6 +998,16 @@ def refresh(args, root=ROOT):
                 if not args.restage_only or args.refresh_leg_forecasts:
                     run.command("nations_league_leg_forecasts", [executable, "--vanilla",
                         "scripts/build_nl_official_leg_forecasts.R"], cwd=workspace, env=stage_env)
+                if args.cl_forecasts == "approved" and not (args.restage_only or resume):
+                    run.record["cl_outcome_construction_requested"] = True
+                    run.save()
+                    cl_started = dt.datetime.now(dt.timezone.utc)
+                    run.command("champions_league_outcomes", [executable, "--vanilla",
+                        "scripts/refresh_ucl_outcomes.R", "--simulations="+str(args.cl_simulations)],
+                        cwd=workspace, env=stage_env)
+                    run.record["cl_outcome_build"] = read_cl_build_diagnostic(workspace, args.cl_simulations, cl_started)
+                    run.record["cl_outcome_build_report_sha256"] = sha(workspace/"outputs/competition/ucl_2026_27/refresh_build_status.json")
+                    run.save()
                 run.command("dashboard_stage", [executable,"--vanilla","scripts/stage_non_wc_dashboards.R",
                     "--stage-root",str(workspace/"docs/non-wc-candidate"),
                     "--cl-forecasts="+args.cl_forecasts,"--publish"], cwd=workspace, env=stage_env)
@@ -983,11 +1056,14 @@ def parse_args(arguments=None):
     parser.add_argument("--simulations", type=int, default=int(os.environ.get("XGELO_NL_SIMULATIONS", "10000")))
     parser.add_argument("--workers", type=int, default=int(os.environ.get("XGELO_NL_WORKERS", "4")))
     parser.add_argument("--cl-forecasts", choices=("disabled", "approved"), default="disabled")
+    parser.add_argument("--cl-simulations", type=int, default=int(os.environ.get("XGELO_CL_SIMULATIONS", "10000")))
     args = parser.parse_args(arguments)
     if args.refresh_leg_forecasts and not args.restage_only:
         parser.error("--refresh-leg-forecasts requires --restage-only")
     if args.simulations < 9600 or args.workers < 1:
         parser.error("Production requires >=9,600 simulations and >=1 worker")
+    if not 9600 <= args.cl_simulations <= 100000:
+        parser.error("CL production requires 9,600 to 100,000 simulations")
     if args.restage_only and (args.publish_only or args.scheduled or args.dry_run):
         parser.error("--restage-only is a manual rendering retry; use --skip-push to defer publication")
     if args.resume_failed and (args.restage_only or args.publish_only or args.scheduled or args.dry_run):
