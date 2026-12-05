@@ -49,13 +49,43 @@ the saved simulation outputs were reused.
 | NL-01 / user 4 | Fresh synchronized facts/forecasts/outlooks and truthful timestamps | Accepted source; state/outcome/payload lineage; public read-back | Corrected54-team/104-result/52-forecast/10k public batch verified; true state/outcome/page clocks and valid11-row state |
 | NL-02 / user 5 | Configurable production simulations backed by convergence/precision | Fixed-seed 1k/10k+ benchmarks and Monte Carlo interval output | Corrected manual243.194/2115.445s and actual scheduled266.297/3390.636s; both genuine10k numeric outputs reproduce exactly; public0.98pp95%pointwise disclosure |
 | NL-03 / user 6 | Independent probability/standings/outcome checks; no reliable-looking demo projections | Focused tests and publication precision gate | Corrected independent966events/rank/KO/Wilson plus432stats/52forecasts/local-rating replay pass; internal state/generation discrepancy repaired |
-| CL-01 / user 7 | Defensible differentiated probabilities or explicit inadequate-forecast status | Chronological Brier/log-loss/calibration evidence and UI | Diagnosed; public predictions explicitly disabled; deterministic core repair awaits exact review |
-| CL-02 / user 8 | No past kickoff remains upcoming; results reconciled | Fresh accepted results, timezone/lifecycle tests and UI | Public36clubs/72results/72future; no expired upcoming or unconfirmed kickoff rows |
-| CL-03 / user 9 | QA-gated qualification/winner simulations, rules/ties/probability/uncertainty checks | Genuine accepted parents; independent simulation checks; truthful absence if unfinished | Guarded persisted-reader publication installed d04604f;33Rcases/232assertions and98Pythoncases on both runtimes pass. Genuine eligible model/tournament production remains pending exact review/calibration |
+| CL-01 / user 7 | Defensible differentiated probabilities or explicit inadequate-forecast status | Chronological Brier/log-loss/calibration evidence and UI | Normalization/folds accepted and installed 7 November; two reproducible reruns retain venue baseline, Elo23/24 gates. Public predictions disabled; approved-mode safeguards pass30cases/212assertions |
+| CL-02 / user 8 | No past kickoff remains upcoming; results reconciled | Fresh accepted results, timezone/lifecycle tests and UI | 5December accepted facts:36clubs/90results/54future, no expired upcoming or unconfirmed kickoff rows; read-only approved renderer verified |
+| CL-03 / user 9 | QA-gated qualification/winner simulations, rules/ties/probability/uncertainty checks | Genuine accepted parents; independent simulation checks; truthful absence if unfinished | Fixed CLI/targets/scheduled builder connected93a171a;52Rcases/362assertions and117Pythoncases on each runtime pass. Actual adapter blocks unpromoted model. Genuine eligible production and applicable tournament-policy authority remain unfinished |
 | CL-04 / user 10 | Validated public CL route and navigation/assets | Published HTTP checks; desktop/mobile screenshots | Public200; both viewports, navigation, assets and console passed |
 | EURO-01 / user 11 | Truthful pre-draw placeholder; strict official structure/fixture activation gate | Readiness tests and published placeholder | Gate and public empty pre-draw page verified; actual old source timestamp retained |
 | QA-01 | All named regression/integration concerns and local/public UI verification | Test reports, run logs, screenshots and URL results | Corrected ordinary-calendar77-file archive includes12viewed screenshots,14public files, independent numeric checks and exact deployment proof; genuine eligible CL validation remains open |
 | SCOPE-01 | Preserve WC and unrelated work; document deployment/monitoring/fallbacks | Before/after byte inventory and Git scope audit | Corrected calendar preserved all187 runtime files/HEAD,34protected files, public WC and both LaunchAgent bytes; Git59a3099 changes only14competition paths |
+
+## Current acceptance update, 5 December
+
+Scheduled run20261205T020005Z-ee049166 started02:00:05UTC and completed
+03:05:35UTC. Public commit27006d416f270d54510b1f0f39d78e3f3bd9d9c1 has all14
+HTTPS files verified. Health is healthy/verified with no problems. NL uses
+all156 accepted results,24 official knockout-leg forecasts and10000simulations.
+The current1k/10k benchmarks took242.800/2443.217seconds, with966resolved
+events and no unavailable events. Rank, participant, nesting and champion
+mass checks pass; worst95%pointwise sampling half-width0.9798pp. EURO remains
+an explicitly labelled pre-draw placeholder with its actual older source date.
+
+The normalization and replacement folds were approved and installed7November.
+The two completed production evaluations reproduced the same gates and retained
+club-v2-722003eeacbcc4875c4fc8dd; Elo's calibration delta0.0261580183363702
+exceeds0.01. No repeated normalization/fold approval is required.
+
+Runtime93a171a connects the fixed CL entry points without changing accepted
+model/policy/source/public inputs. Actual adapter diagnostics report
+team_strength_model_not_promoted, and no tournament publication was created.
+The normal approved renderer verifies36clubs/90results/54future/0forecasts and
+explicit calibration absence. Five existing inference/publication safeguards
+are independently verified before adoption. All4630 captured files remain
+byte-identical. Detailed plans and verification reports are under
+.planning/operations/cl-*-2026-12-05-PLAN.md and
+logs/cl-runtime-integration-20261205/. Genuine eligible CL qualification/winner
+production remains unfinished; these negative-path checks do not complete it.
+
+The entries below are dated historical evidence. Their references to pending
+normalization review or older current/public batches are superseded above.
 
 6November03:49UTC follow-through: compatible CL publication/current-clock repairs
 are installed in d04604f. A genuine presentation-only restage reused all accepted

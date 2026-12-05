@@ -4,15 +4,28 @@
 # unavailable. This produces a reviewable local dashboard without replacing
 # the other public competition routes.
 root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+# Club validators also pass exists() as a callback. Keep those lookups in
+# the same private namespace as the sourced dependencies.
+if (!identical(environment(), globalenv())) {
+  exists <- local({
+    scope <- parent.env(environment())
+    function(x, where = -1, envir, frame, mode = "any", inherits = TRUE) {
+      target <- if (!missing(envir)) envir else if (!missing(frame)) base::sys.frame(frame) else
+        if (!missing(where)) base::as.environment(where) else scope
+      base::exists(x, envir = target, mode = mode, inherits = inherits)
+    }
+  })
+}
 dependencies <- c("R/common/phase18_canonical_hash.R", "R/competition/source_contracts.R",
   "R/competition/ucl_source_acceptance.R", "R/competition/ucl_source_bundle.R",
   "R/competition/ucl_source_refresh.R", "R/dashboard/edition_registry_v2.R",
   "R/dashboard/payload_contract_v2.R", "R/dashboard/payload_ucl.R", "R/dashboard/renderer_v2.R",
   "R/competition/edition_registry.R", "R/club/identity.R", "R/club/identity_bootstrap.R",
   "R/club/history_contract.R", "R/competition/football_data_org_adapter.R",
-  "R/club/model_contract.R", "R/evaluation/proper_scores.R", "R/evaluation/benchmark_scores.R",
+  "R/club/model_contract.R", "R/release/domain_contract.R", "R/evaluation/proper_scores.R", "R/evaluation/benchmark_scores.R",
   "R/club/evaluation_protocol.R", "R/club/rating.R", "R/club/goal_model.R",
-  "R/club/calibration.R", "R/club/evaluation.R", "R/club/release.R", "R/club/live_predictions.R",
+  "R/club/calibration.R", "R/club/evaluation.R", "R/club/release.R", "R/club/production_runner.R",
+  "R/club/live_predictions.R",
   "R/dashboard/ucl_persisted_outcome_payload.R")
 for (path in dependencies) source(file.path(root, path), local = TRUE)
 render_ucl_live_dashboard <- function(forecast_mode = "approved",

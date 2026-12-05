@@ -12,6 +12,13 @@ phase19_live_club_absence <- function(reason_code, reason) {
     score_distributions = data.frame(), metadata = list())
 }
 
+phase19_club_release_has_promoted_strength <- function(release) {
+  contract <- release$model_contract
+  isTRUE(contract$production_eligible) &&
+    identical(contract$selected_model_id, "club_elo_nb") &&
+    identical(contract$promotion_status, "promoted")
+}
+
 phase19_live_club_hash <- function(value) digest::digest(value, algo = "sha256", serialize = TRUE)
 
 # Keep the audited rating implementation in its own inference scope. Repeated
@@ -214,7 +221,14 @@ phase19_forecast_fixture_ucl <- function(fit, calibrator, training, current, rep
 # Production authority is resolved afresh from the fixed immutable release tree.
 phase19_forecast_current_ucl <- function(information_cutoff_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
   tryCatch({
-    release <- phase19_resolve_production_club_release()
+    preflight <- phase19_preflight_production_club_release()
+    release <- if (phase19_club_release_has_promoted_strength(preflight)) {
+      phase19_resolve_production_club_release(validated_preflight = preflight)
+    } else preflight
+    if (!phase19_club_release_has_promoted_strength(release)) {
+      return(phase19_live_club_absence("team_strength_calibration_not_accepted",
+        "Match predictions are disabled pending validation of the team-strength model."))
+    }
     training <- phase19_load_club_training_snapshot()
     current <- phase19_load_current_ucl_club_snapshot()
     if (!identical(training$status, "ready") || !identical(current$status, "ready"))

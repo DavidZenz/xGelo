@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
-stopped_at: Approved normalization and production rerun complete. Elo calibration failed and the refit venue baseline was retained.
-last_updated: "2026-11-13T11:18:15Z"
-last_activity: 2026-11-13
-last_activity_desc: Repaired legacy Phase 13 regressions and isolated accepted-root recovery
+stopped_at: Runtime connections verified. Approved normalization and rerun complete; CL predictions remain unavailable after the Elo calibration failure.
+last_updated: "2026-12-05T19:56:21Z"
+last_activity: 2026-12-05
+last_activity_desc: Connected fixed CL CLI, scheduled adapter and targets; verified forecast safeguards against current accepted facts
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,38 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus:** Phase 19 — independent club forecast authority
 
 ## Current Position
+
+Current at 5 December: scheduled run `20261205T020005Z-ee049166` completed at
+03:05:35 UTC with verified publication `27006d416f270d54510b1f0f39d78e3f3bd9d9c1`.
+All 14 public files matched. Health is healthy/verified with no problems.
+Nations League uses 10,000 simulations and all 156 accepted completed results;
+its 24 official knockout-leg forecasts are available. The scheduled 1k/10k
+benchmarks took 242.800/2443.217 seconds. Worst 95% pointwise sampling
+half-width is 0.9798 percentage points; model uncertainty is excluded.
+
+Runtime commit `93a171a` connects the current fixed CL CLI replay, approved-mode
+scheduled builder and 14-node target graph. Its 52 R cases/362 assertions and
+117 operational cases on each of Python 3.9.6 and 3.15.2 pass. The complete
+104-target script loads normally. An actual adapter invocation returned
+`team_strength_model_not_promoted` and created no tournament publication.
+The normal approved-mode renderer returns 36 clubs, 90 completed results,
+54 future fixtures and zero forecasts, with no expired upcoming rows. Its
+calibration absence is explicit. The five existing forecast safeguards passed
+30 cases/212 assertions and are being adopted separately. All 4,630 captured
+model, history, public, WC and pre-existing edit files are unchanged.
+Plans and evidence: `.planning/operations/cl-runtime-integration-2026-12-05-PLAN.md`,
+`.planning/operations/cl-forecast-guard-adoption-2026-12-05-PLAN.md` and
+`logs/cl-runtime-integration-20261205/`.
+
+No normalization or replacement-fold approval is pending: the owner's accepted
+7 November decision is installed. No new training or publication was performed
+on 5 December during this runtime verification. Elo's unchanged 23/24 gate
+result still prevents team-strength promotion. Eligible CL qualification/winner
+production and applicable tournament-policy authority remain unfinished;
+the active non-WC goal is not marked complete. EURO retains its explicit
+pre-draw readiness gate and original accepted-source timestamp.
+
+The following dated entries retain the earlier operational evidence.
 
 On 13 November the legacy Phase 13 regression repair passed all seven suites:
 82 cases and 852 assertions with zero failures, errors, warnings or skips.
@@ -63,7 +95,7 @@ the venue baseline in `club-v2-722003eeacbcc4875c4fc8dd`. All seven release
 artifacts and 34 protected files passed independent hash verification. Public
 CL predictions remain unavailable because team-strength calibration failed.
 
-The latest three-dashboard batch is `phase21-525f8f17f35d0955184709aa`, public
+The 7 November three-dashboard batch was `phase21-525f8f17f35d0955184709aa`, public
 commit `20c877a9bb1086ea9b7896976343a53196f63b24`. Recovery run
 `20261107T103146Z-211cd77d` restored 40 exact dependencies in a new private
 workspace and reused the completed 7 November scheduled simulations. All ten
@@ -296,7 +328,7 @@ Progress: [██████████] 100%
 ### Blockers/Concerns
 
 - Production automation is conditional on provider rights, retention, attribution, quota, schema, completeness, and freshness acceptance.
-- All 36 clubs now have connected accepted history. Elo promotion remains withheld by the predeclared calibration gate; the approved venue baseline is available.
+- All 36 clubs have connected accepted history and the normalization/fold approval is installed. Elo promotion remains withheld by the predeclared calibration gate; the retained venue baseline does not authorize public match or tournament forecasts.
 - Late UEFA tie-break evidence needs either a permitted source or an explicit unresolved-rank release tolerance.
 - Required Phase 12/14 regression gate is blocked by pre-existing missing outputs/releases/phase12-wc2026-incumbent-retained-v1/model/approved_model.rds; restore the genuine artifact before rerunning.
 

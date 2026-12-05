@@ -173,6 +173,8 @@ phase21_non_wc_validate_cl_predictions <- function(cl, now_utc) {
       nzchar(phase21_safe_scalar(value)), logical(1)))) {
     release <- phase19_resolve_production_club_release()
     contract <- release$model_contract
+    if ((matches || outlook) && !phase19_club_release_has_promoted_strength(release))
+      stop("Public CL forecasts require a promoted team-strength model", call. = FALSE)
     contract$model_release_id <- release$release_id
     phase21_non_wc_assert_lineage(cl$metadata, contract, model_fields, "ucl_2026_27 model")
   }
