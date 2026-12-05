@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
-stopped_at: Runtime connections verified. Approved normalization and rerun complete; CL predictions remain unavailable after the Elo calibration failure.
-last_updated: "2026-12-05T20:10:00Z"
+stopped_at: CL production blocked on the unpromoted team-strength model and separate pending tournament-policy decision; independent repairs verified.
+last_updated: "2026-12-05T20:13:00Z"
 last_activity: 2026-12-05
-last_activity_desc: Refreshed the pending exact CL tournament-policy inventory and verified mechanics without changing model gates
+last_activity_desc: Revalidated selected release, failed calibration and pending exact policy review; completed the three-turn blocked audit
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,17 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus:** Phase 19 — independent club forecast authority
 
 ## Current Position
+
+Current blocked audit: the selected retained venue release and all seven
+artifacts verify. Elo still fails exactly one of24 gates: calibration delta
+0.0261580183363702 exceeds0.01. The40-file tournament-policy decision remains
+pending; no response or promoted model is inferred. All4656 protected files
+remain unchanged and no tournament publication pointer exists. The same model
+prerequisite persisted across three resumed goal turns; independent runtime,
+policy-review and publication work is now complete up to that boundary.
+The audit supports marking the full non-WC goal blocked, not complete.
+Evidence: `.planning/operations/cl-production-blocker-audit-2026-12-05.md` and
+its JSON sidecar. The existing nightly factual/NL updater continues configured.
 
 5 December policy follow-through: the old pending CL tournament inventory had
 six stale artifact hashes. Its refreshed 40-file manifest is
