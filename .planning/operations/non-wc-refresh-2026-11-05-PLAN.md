@@ -78,11 +78,19 @@ model/policy/source/public inputs. Actual adapter diagnostics report
 team_strength_model_not_promoted, and no tournament publication was created.
 The normal approved renderer verifies36clubs/90results/54future/0forecasts and
 explicit calibration absence. Five existing inference/publication safeguards
-are independently verified before adoption. All4630 captured files remain
+are independently verified and adopted in0c08c3d. All4630 captured files remain
 byte-identical. Detailed plans and verification reports are under
 .planning/operations/cl-*-2026-12-05-PLAN.md and
 logs/cl-runtime-integration-20261205/. Genuine eligible CL qualification/winner
 production remains unfinished; these negative-path checks do not complete it.
+
+Current browser read-back verifies all14 public file hashes against the local
+batch. All3 routes return200; all12 local/public desktop/mobile screenshots
+were viewed with no page errors, failed resources, broken images or page
+overflow. NL shows Live forecast, CL Results only and EURO Awaiting draw.
+Evidence and screenshot hashes are recorded in
+logs/cl-runtime-integration-20261205/final-followthrough-verification.json.
+The temporary local preview was stopped. No new public release was performed.
 
 The entries below are dated historical evidence. Their references to pending
 normalization review or older current/public batches are superseded above.

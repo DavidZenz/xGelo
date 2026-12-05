@@ -43,12 +43,20 @@ scheduled builder and 14-node target graph. Its 52 R cases/362 assertions and
 `team_strength_model_not_promoted` and created no tournament publication.
 The normal approved-mode renderer returns 36 clubs, 90 completed results,
 54 future fixtures and zero forecasts, with no expired upcoming rows. Its
-calibration absence is explicit. The five existing forecast safeguards passed
-30 cases/212 assertions and are being adopted separately. All 4,630 captured
+calibration absence is explicit. Commit `0c08c3d` adopts the five existing
+forecast safeguards after 30 cases/212 assertions passed. All 4,630 captured
 model, history, public, WC and pre-existing edit files are unchanged.
 Plans and evidence: `.planning/operations/cl-runtime-integration-2026-12-05-PLAN.md`,
 `.planning/operations/cl-forecast-guard-adoption-2026-12-05-PLAN.md` and
 `logs/cl-runtime-integration-20261205/`.
+
+Current public read-back independently matched all 14 files to local bytes.
+All three routes returned HTTP 200 on desktop and mobile; all 12 local/public
+screenshots were viewed. No page errors, failed resources, broken images or
+page overflow were found. CL shows Results only, NL shows Live forecast and
+EURO shows Awaiting draw. The browser reports and screenshot hashes are in
+`logs/cl-runtime-integration-20261205/final-followthrough-verification.json`.
+This verifies the existing scheduled publication; no new publication occurred.
 
 No normalization or replacement-fold approval is pending: the owner's accepted
 7 November decision is installed. No new training or publication was performed

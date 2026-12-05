@@ -46,3 +46,11 @@ All 4,630 files captured before runtime integration, including these five
 pre-existing edits, still match their original hashes. Detailed evidence is in
 logs/cl-runtime-integration-20261205/forecast-guard-verification.json. The
 normalization, model, review and public inputs remain unchanged.
+
+Commit 0c08c3d adopts these exact safeguards. Final public browser read-back
+matched all 14 file hashes to the local scheduled batch. All three routes
+returned HTTP 200 in desktop and mobile views; all 12 local/public screenshots
+were inspected. No page errors, failed resources, broken images or document
+overflow were found. This verifies the existing scheduled release and performs
+no new publication. See final-followthrough-verification.json in the same
+evidence directory for the screenshot inventory and preserved-file check.
