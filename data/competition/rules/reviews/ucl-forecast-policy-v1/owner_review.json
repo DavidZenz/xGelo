@@ -5,6 +5,6 @@
   "approval_basis": null,
   "reviewer": null,
   "reviewed_at_utc": null,
-  "review_manifest_sha256": "bc62459a23f7516c9f74d0df945cb6baf12b388ddef86189eb2cc291a77cd9d2",
-  "note": "Only an explicit owner decision on this exact consolidated package can approve these assumptions. Current venue release remains tournament-ineligible."
+  "review_manifest_sha256": "b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819",
+  "note": "Pending explicit owner decision on this exact refreshed 40-file policy inventory. The installed normalization/fold approval is separate. Model calibration gates remain unchanged; the retained venue release cannot enable forecasts."
 }

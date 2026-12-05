@@ -8,7 +8,7 @@ coefficients and unmodelled disciplinary ordering. It does not change the
 accepted historical corpus, model folds, frozen evaluation thresholds, model
 release, source terms, existing rules evidence, or official draw approval.
 
-The current real release `club-v2-626fedd0dd54b8309923855e` retains the venue
+The current real release `club-v2-722003eeacbcc4875c4fc8dd` retains the venue
 baseline. The Elo candidate fails the fixed calibration gate
 (0.0261580183 > 0.01). This policy cannot enable tournaments under that release.
 The production factory requires an independently validated, approved club Elo/NB
@@ -41,7 +41,7 @@ The fixed source remains factual. Future sampled league scores enter a distinct
 counterfactual final-standings calculation. That calculation derives all score
 criteria, including opponent points, goal difference and goals, from the full
 accepted opponent graph and sampled scores. It leaves the current factual table,
-72 known results and source bytes unchanged. Its rows explicitly have
+known completed results and source bytes unchanged. Its rows explicitly have
 `observed_source_eligible=FALSE` and `training_eligible=FALSE`. No future sampled
 result is backdated, added to training, or published as an observed result.
 

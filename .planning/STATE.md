@@ -6,9 +6,9 @@ current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
 stopped_at: Runtime connections verified. Approved normalization and rerun complete; CL predictions remain unavailable after the Elo calibration failure.
-last_updated: "2026-12-05T19:56:21Z"
+last_updated: "2026-12-05T20:10:00Z"
 last_activity: 2026-12-05
-last_activity_desc: Connected fixed CL CLI, scheduled adapter and targets; verified forecast safeguards against current accepted facts
+last_activity_desc: Refreshed the pending exact CL tournament-policy inventory and verified mechanics without changing model gates
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,20 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus:** Phase 19 — independent club forecast authority
 
 ## Current Position
+
+5 December policy follow-through: the old pending CL tournament inventory had
+six stale artifact hashes. Its refreshed 40-file manifest is
+`b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819`.
+The six modelling assumptions are unchanged. Independent R/Python byte checks,
+36 current club coefficient identities, nine calendar slots and 36 tournament
+cases/297 assertions pass. The normal fixed policy reader still returns
+`future_matchup_policy_not_approved`; the owner decision remains pending.
+All 4,656 protected files remain unchanged. Review package:
+`data/competition/rules/reviews/ucl-forecast-policy-v1/README.md`.
+Evidence: `logs/cl-policy-review-20261205/verification.json` and
+`.planning/operations/cl-policy-review-2026-12-05-PLAN.md`.
+This separate review does not change the already accepted normalization/fold
+approval, model calibration requirement or unavailable CL predictions.
 
 Current at 5 December: scheduled run `20261205T020005Z-ee049166` completed at
 03:05:35 UTC with verified publication `27006d416f270d54510b1f0f39d78e3f3bd9d9c1`.

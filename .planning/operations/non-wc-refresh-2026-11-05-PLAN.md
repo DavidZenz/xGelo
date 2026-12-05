@@ -92,6 +92,17 @@ Evidence and screenshot hashes are recorded in
 logs/cl-runtime-integration-20261205/final-followthrough-verification.json.
 The temporary local preview was stopped. No new public release was performed.
 
+The separate pending CL tournament-policy inventory is refreshed to
+b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819 after
+six stale code/test hashes were found. All40 exact artifacts and byte counts
+verify independently, and36tournament cases/297assertions pass. The six proposed
+assumptions are unchanged; the actual policy reader still blocks activation
+pending its own explicit owner decision. All4656 protected files remain fixed.
+The installed normalization/fold approval and model gates are unaffected.
+Review/evidence: data/competition/rules/reviews/ucl-forecast-policy-v1/README.md
+and logs/cl-policy-review-20261205/verification.json. Genuine eligible CL
+production and later observed-draw/knockout conditioning remain unfinished.
+
 The entries below are dated historical evidence. Their references to pending
 normalization review or older current/public batches are superseded above.
 
