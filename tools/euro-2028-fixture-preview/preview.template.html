@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xGelo · EURO 2028 qualifying preview</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1715;--panel:#172420;--line:#344741;--text:#f4f7f2;--muted:#b9ccc2;--green:#c8f89f;--yellow:#ffe396}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{width:min(100% - 2rem,950px);margin:2.2rem auto 3rem}a{color:var(--green)}:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+h1{font-size:clamp(2rem,6.6vw,4.1rem);letter-spacing:-.06em;line-height:1.04;margin:.25rem 0 1rem}h2{font-size:1.45rem;margin:0 0 .6rem}p{margin:.5rem 0 1rem}small,.muted{color:var(--muted)}
+.kicker{font-weight:750;color:var(--green);letter-spacing:.11em;text-transform:uppercase;font-size:.75rem}
+.tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:1.2rem 0}.tag{border:1px solid var(--line);border-radius:100px;padding:.3rem .66rem;color:var(--muted);font-size:.87rem}.off{color:var(--yellow)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:1rem;padding:clamp(.85rem,3vw,1.6rem);margin-block:1.1rem}
+.filters{display:flex;flex-wrap:wrap;gap:.8rem;margin-block:1rem}.control{display:grid;gap:.3rem;flex:0 1 auto}select{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:.5rem;padding:.46rem .7rem;max-width:100%}
+.members{padding:0;display:flex;gap:.36rem .9rem;flex-wrap:wrap;list-style:none;margin:.4rem 0 1rem}.members li{white-space:normal}.members li::before{content:"• ";color:var(--green)}
+ul.games{list-style:none;padding:0;margin:0}li.game{border-top:1px solid var(--line);padding:.75rem 0;display:grid;grid-template-columns:9rem 1fr 10rem;gap:.3rem .8rem}.teams{font-weight:650;overflow-wrap:anywhere;min-width:0}.clock{font-variant-numeric:tabular-nums}.attention{color:var(--yellow)}.note{grid-column:2/-1;margin:0;font-size:.87rem}.count{margin:0 0 .55rem}.fixture-description{max-width:68ch}.sources{font-size:.92rem}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:590px){main{margin-top:1.3rem}li.game{grid-template-columns:1fr auto}.date{grid-column:1;grid-row:1}.clock{grid-column:2;grid-row:1}.teams,.note{grid-column:1/-1}.teams{grid-row:2}.note{grid-row:3}li.game{gap:.15rem .6rem}}
+</style>
+<main>
+<header><div class="kicker">xGelo / private offline preview</div><h1>EURO 2028 qualifying</h1>
+<p class="fixture-description">The draw is complete. Explore the group line-ups and the UEFA fixture schedule without implying that xGelo forecasts are ready.</p>
+<div class="tags"><span class="tag">12 groups</span><span class="tag">192 fixtures</span><span class="tag off">Forecasts off</span></div></header>
+<section class="panel" aria-labelledby="group-title">
+<h2 id="group-title">Draw &amp; fixtures</h2>
+<div class="filters">
+<div class="control"><label for="group">Group</label><select id="group"></select></div>
+<div class="control"><label for="team">Team</label><select id="team"></select></div>
+</div>
+<ul id="members" class="members" aria-label="Group members"></ul>
+<p id="count" class="count muted" role="status" aria-live="polite"></p>
+<p class="muted fixture-description"><strong>Kickoff times</strong> are printed source values only. They are not confirmed local or UTC times. Two printed times indicate a UEFA condition. WIN and DFT mean winner and defeated team of a Nations League quarter-final.</p>
+<ul id="games" class="games" aria-label="Fixtures"></ul>
+<noscript>Enable JavaScript to filter fixtures, or open the included fixtures.json.</noscript>
+</section>
+<footer class="sources"><strong>Sources:</strong> <a href="https://www.uefa.com/euro2028/news/02ac-223e575c25a1-f2bcf1856137-1000--uefa-euro-2028-qualifying-draw-made/">UEFA draw</a> · <a id="group-source">Fixtures by group</a> · <a id="day-source">Fixtures by matchday</a> · <a href="https://www.oefb.at/oefb/Tickets/Tickets/Ticketinfos">ÖFB kickoff note</a>. Source snapshot checked 17 December 2026.</footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const d=JSON.parse(document.getElementById("data").textContent), $=id=>document.getElementById(id);
+const group=$("group"), team=$("team"), members=$("members"), games=$("games");
+$("group-source").href=d.sources.group.url;
+$("day-source").href=d.sources.matchday.url;
+const option=(s,value,label)=>s.add(new Option(label,value));
+for(const [g,m] of Object.entries(d.groups))option(group,g,"Group "+g+" · "+m.length+" entries");
+group.value="L";
+function node(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
+function refreshTeams(){const list=d.groups[group.value];team.replaceChildren();option(team,"","All teams");for(const label of list)option(team,label,label);members.replaceChildren(...list.map(x=>node("li",x)));render()}
+function render(){
+  const rows=d.fixtures.filter(f=>f.group===group.value&&(!team.value||[f.home,f.away].includes(team.value)));
+  $("count").textContent="Group "+group.value+" · "+rows.length+" fixtures"+(team.value?" · "+team.value:"");
+  games.replaceChildren(...rows.map(f=>{
+    const row=node("li",null,"game"), date=node("time",f.date,"date muted");
+    date.dateTime=f.date;date.append(node("span"," · MD "+f.matchday,"muted"));
+    const clock=node("span",f.source_kickoff,f.kickoff_status==="source_only"?"clock":"clock attention");
+    row.append(date,node("span",f.home+" vs "+f.away,"teams"),clock);
+    if(f.note)row.append(node("p",f.note,"note attention"));
+    else if(f.kickoff_status==="conditional")row.append(node("p","Conditional kickoff in UEFA’s schedule.","note attention"));
+    return row;
+  }));
+}
+group.addEventListener("change",refreshTeams);team.addEventListener("change",render);refreshTeams();
+</script>
+</html>
