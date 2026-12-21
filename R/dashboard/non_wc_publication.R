@@ -18,6 +18,7 @@ phase21_non_wc_validate_ready <- function(payloads, now_utc) {
     p <- payloads[[id]]
     phase21_validate_payload(p, phase21_default_edition_registry())
     if (identical(id, "uefa_euro_2028_qualifying")) {
+      if (!is.null(p$schedule_preview)) euro_validate_schedule(p)
       if (identical(phase21_safe_scalar(p$metadata$lifecycle_state), "pre_draw")) {
         if (!identical(phase21_safe_scalar(p$metadata$forecast_status), "pre_draw") ||
             any(vapply(p$sections[-1L], function(s) length(s$rows) > 0L, logical(1))))
@@ -71,6 +72,8 @@ phase21_non_wc_stage_payloads <- function(payloads, legacy_payloads, stage_root,
   renderers <- lapply(names(legacy_payloads), function(id) {
     legacy <- legacy_payloads[[id]]
     function(payload, route) {
+      if (identical(id, "uefa_euro_2028_qualifying") && !is.null(payload$schedule_preview))
+        return(euro_render_schedule(payload, registry))
       legacy$metadata <- payload$metadata
       for (section_id in intersect(names(legacy$sections),names(payload$sections)))
         legacy$sections[[section_id]]$reason <- payload$sections[[section_id]]$reason
@@ -107,7 +110,7 @@ phase21_non_wc_load_accepted_inputs <- function(project_root, now_utc, forecast_
   bundles
 }
 
-phase21_non_wc_prepare_national_payloads <- function(bundles, now_utc) {
+phase21_non_wc_prepare_national_payloads <- function(bundles, now_utc, project_root = getwd()) {
   registry <- phase21_default_edition_registry()
   legacy <- list(uefa_nations_league_2026_27 = phase17_payload_nations_league(bundles$uefa_nations_league_2026_27),
     uefa_euro_2028_qualifying = phase17_payload_euro(bundles$uefa_euro_2028_qualifying))
@@ -123,10 +126,11 @@ phase21_non_wc_prepare_national_payloads <- function(bundles, now_utc) {
     p$metadata$forecast_readiness <- if (identical(p$metadata$lifecycle_state, "pre_draw"))
       "Awaiting accepted official structure and fixtures" else "Accepted production inputs"
     if (identical(p$metadata$lifecycle_state, "pre_draw")) {
-      reason <- "Fixtures and forecasts will appear once the official qualifying groups and schedule are accepted."
+      reason <- "Forecasts are off until team identities and official kickoff times are verified and the forecast inputs pass validation."
+      p$schedule_preview <- euro_read_schedule(project_root)
+      p$metadata$forecast_readiness <- reason
       p$metadata$source_capture_warnings <- p$metadata$warnings
-      draw <- phase21_safe_scalar(p$metadata$official_draw_date)
-      p$metadata$warnings <- if (nzchar(draw)) paste("Scheduled draw date", draw, "·", reason) else reason
+      p$metadata$warnings <- reason
       for (section_id in setdiff(names(p$sections), "overview")) p$sections[[section_id]]$reason <- reason
     }
     normalized <- phase21_normalize_phase17_payload(p, registry[registry$edition_id == id, , drop = FALSE], "non-wc-stage")
@@ -239,7 +243,7 @@ phase21_non_wc_build <- function(stage_root, project_root = getwd(), publish = F
     cl_forecasts = "approved", now_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
   project_root <- normalizePath(project_root, winslash = "/", mustWork = TRUE)
   bundles <- phase21_non_wc_load_accepted_inputs(project_root, now_utc)
-  national <- phase21_non_wc_prepare_national_payloads(bundles, now_utc)
+  national <- phase21_non_wc_prepare_national_payloads(bundles, now_utc, project_root)
   payloads <- national$payloads
   uefa_nl_mc_require_publication(payloads$uefa_nations_league_2026_27$metadata$simulation_count)
   nl_checked <- phase21_non_wc_time(payloads$uefa_nations_league_2026_27$metadata$last_refresh_at_utc)

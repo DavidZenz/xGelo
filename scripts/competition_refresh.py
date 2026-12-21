@@ -34,6 +34,8 @@ validate_ucl_public_counts = _cl_public_qa.validate_ucl_public_counts
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = Path("docs/competitions")
+EURO_SCHEDULE = Path("tools/euro-2028-fixture-preview/fixtures.json")
+RENDER_INPUTS = (Path("R"), Path("scripts"), EURO_SCHEDULE)
 SCHEMA = "xgelo-competition-refresh-v1"
 ROUTES = {"nations-league":"uefa_nations_league_2026_27",
           "euro-qualifying":"uefa_euro_2028_qualifying", "champions-league":"ucl_2026_27"}
@@ -878,7 +880,7 @@ def refresh(args, root=ROOT):
                 return 0
             targets = managed_paths(root)
             before = file_inventory(root, targets)
-            code_before = file_inventory(root, [Path("R"), Path("scripts")])
+            code_before = file_inventory(root, RENDER_INPUTS)
             releases_before = approved_release_inventory(root, args.cl_forecasts=="approved")
             run.record["managed_inputs_before"] = before
             run.record["approved_releases_before"] = releases_before
@@ -887,6 +889,11 @@ def refresh(args, root=ROOT):
                 run.record["phase"] = "workspace_snapshot"
                 run.save()
                 copy_workspace(resume or root, workspace)
+                # Always pair the current renderer with its reviewed display snapshot,
+                # including when recovering outcomes from an older workspace.
+                if (root / EURO_SCHEDULE).is_file():
+                    (workspace / EURO_SCHEDULE).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(root / EURO_SCHEDULE, workspace / EURO_SCHEDULE)
                 if resume:
                     # Preserve the original failed candidate; retry with the
                     # current tested runtime while retaining exact source times,
@@ -949,7 +956,7 @@ def refresh(args, root=ROOT):
                 preview.mkdir(parents=True, exist_ok=True)
                 for name in ("index.html", "payload.json"):
                     shutil.copy2(workspace/PUBLIC/"champions-league"/name, preview/name)
-                if file_inventory(root, [Path("R"), Path("scripts")]) != code_before:
+                if file_inventory(root, RENDER_INPUTS) != code_before:
                     raise RefreshError("Runtime code changed during refresh; candidate not installed")
                 if approved_release_inventory(root, args.cl_forecasts=="approved") != releases_before:
                     raise RefreshError("Approved releases changed during refresh; candidate not installed")

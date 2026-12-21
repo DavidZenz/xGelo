@@ -5,6 +5,7 @@ non_wc_test_runtime <- function() {
   env <- new.env(parent = globalenv())
   sys.source(file.path(non_wc_test_root, "scripts/refresh_competition_dashboards.R"), env)
   sys.source(file.path(non_wc_test_root, "R/competition/nl_simulation_precision.R"), env)
+  sys.source(file.path(non_wc_test_root, "R/dashboard/euro_schedule.R"), env)
   sys.source(file.path(non_wc_test_root, "R/dashboard/non_wc_publication.R"), env)
   env
 }
@@ -38,6 +39,36 @@ non_wc_test_payloads <- function(env, now = "2026-11-05T12:00:00Z") {
   p$ucl_2026_27 <- cl
   list(payloads = p, legacy = legacy, registry = registry, now = now)
 }
+
+test_that("EURO schedule is separate from accepted fixtures and forecast authority", {
+  env <- non_wc_test_runtime()
+  x <- non_wc_test_payloads(env, "2026-12-21T12:00:00Z")
+  id <- "uefa_euro_2028_qualifying"
+  p <- x$payloads[[id]]
+  p$schedule_preview <- env$euro_read_schedule(non_wc_test_root)
+  p$metadata$forecast_readiness <- "Forecasts are off."
+  html <- env$euro_render_schedule(p, x$registry)
+  expect_length(gregexpr('<li class="game"', html, fixed = TRUE)[[1L]], 192L)
+  expect_match(html, "Forecasts off", fixed = TRUE)
+  expect_false(grepl("Awaiting draw|Awaiting official schedule", html))
+  expect_match(html, "Norway loses", fixed = TRUE)
+  expect_match(html, "Norway wins", fixed = TRUE)
+  expect_match(html, "UEFA approved", fixed = TRUE)
+  for (section in c("structure", "fixtures", "match_forecasts", "projected_outcomes"))
+    expect_length(p$sections[[section]]$rows, 0)
+  bad <- p
+  bad$schedule_preview$forecasts_enabled <- TRUE
+  expect_error(env$euro_render_schedule(bad, x$registry), "display-only")
+  bad <- p
+  bad$metadata$lifecycle_state <- "active"
+  expect_error(env$euro_validate_schedule(bad), "display-only")
+  bad <- p
+  bad$schedule_preview$fixtures[[1]]$kickoff_utc <- "2027-03-26T19:45:00Z"
+  expect_error(env$euro_validate_schedule(bad), "display-only")
+  bad <- p
+  bad$metadata$simulation_count <- 1
+  expect_error(env$euro_validate_schedule(bad), "display-only")
+})
 
 test_that("non-WC readiness rejects demos, stale data and unaccepted EURO activation", {
   env <- non_wc_test_runtime(); x <- non_wc_test_payloads(env)

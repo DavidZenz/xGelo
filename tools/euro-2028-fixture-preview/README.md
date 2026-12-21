@@ -1,4 +1,4 @@
-# xGelo · EURO 2028 qualifying — private review
+# xGelo · EURO 2028 qualifying schedule
 
 Open **preview.html** in a browser. It works offline and starts in Austria’s Group L. The team filter narrows the list without changing groups. No server, site deployment, external scripts or forecast data are required.
 
@@ -37,7 +37,9 @@ With the supplied JSON, just run `python3 preview.py` to rebuild without fetchin
 
 Compared against xGelo master `5f5fb6f29a43200c5f3ce0b71b904eeda5df655c`. Do **not** copy this data into `data/competition/accepted/` or set the current lifecycle to `scheduled` on this evidence. That validator expects stable identity/fixture IDs and confirmed kickoffs before activation. The `pre_draw` adapter explicitly rejects rows in its canonical structure and fixtures fields. None of those gates was weakened or exercised by this preview.
 
-A narrow next PR can add a separate, optional schedule preview to the EURO route: presentation-only source links, group members and match dates, visibly distinct from canonical forecasts. Keep the existing accepted-source metadata and the no-forecast condition. Resolve UEFA fixture/team identity and official UTC independently before any model activation. Recheck the live schedule and ÖFB timing before any public release. No other competition, workflow or live site was changed.
+The [public EURO page](https://davidzenz.github.io/xGelo/competitions/euro-qualifying/) uses the separate `schedule_preview` field. The scheduled publisher copies only `fixtures.json` from this directory. The R renderer in `R/dashboard/euro_schedule.R` verifies its SHA-256 pin before staging. Update that pin only after both layouts, the draw and federation updates have been reconciled. The display snapshot has no authority to activate forecasts. Resolve official identities and UTC times independently before activation.
+
+Run `node test_public.cjs` after staging to verify the installed dashboard, or supply its deployed URL as an argument. This uses the same Playwright and CHROMIUM setup as the offline tests.
 
 ## Verification
 

@@ -16,7 +16,7 @@ non_wc_load_runtime <- function(project_root) {
   before <- getwd(); setwd(project_root); on.exit(setwd(before), add = TRUE)
   runtime <- new.env(parent = globalenv())
   for (path in c("scripts/refresh_competition_dashboards.R", "scripts/render_ucl_live_dashboard.R",
-      "R/competition/nl_simulation_precision.R", "R/dashboard/non_wc_publication.R"))
+      "R/competition/nl_simulation_precision.R", "R/dashboard/euro_schedule.R", "R/dashboard/non_wc_publication.R"))
     sys.source(file.path(project_root, path), runtime)
   runtime
 }
