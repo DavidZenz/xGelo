@@ -1,0 +1,18 @@
+{
+  "url": "https://www.uefa.com/euro2028/news/02ac-223e575c25a1-f2bcf1856137-1000--uefa-euro-2028-qualifying-draw-made/",
+  "published": "2026-12-06",
+  "groups": {
+    "A": ["QF1-WIN ESP/FRA", "Czechia", "Poland", "Faroe Islands"],
+    "B": ["QF1-DFT ESP/FRA", "Republic of Ireland", "North Macedonia", "Armenia"],
+    "C": ["QF3-WIN NED/POR", "Slovenia", "Iceland", "Bulgaria"],
+    "D": ["QF2-DFT NOR/ENG", "Serbia", "Israel", "Estonia"],
+    "E": ["QF2-WIN NOR/ENG", "Sweden", "Romania", "Belarus"],
+    "F": ["QF4-WIN BEL/GER", "Wales", "Georgia", "Cyprus"],
+    "G": ["QF3-DFT NED/POR", "Northern Ireland", "Montenegro", "Luxembourg", "Lithuania"],
+    "H": ["Greece", "Hungary", "Ukraine", "Kazakhstan", "Liechtenstein"],
+    "I": ["QF4-DFT BEL/GER", "Türkiye", "Slovakia", "San Marino", "Azerbaijan"],
+    "J": ["Denmark", "Switzerland", "Scotland", "Latvia", "Malta"],
+    "K": ["Italy", "Bosnia and Herzegovina", "Albania", "Finland", "Andorra"],
+    "L": ["Croatia", "Austria", "Kosovo", "Moldova", "Gibraltar"]
+  }
+}
