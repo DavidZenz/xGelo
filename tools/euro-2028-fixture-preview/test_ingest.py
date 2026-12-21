@@ -35,8 +35,24 @@ class IngestTest(unittest.TestCase):
         k,m=(next(f for f in data["fixtures"] if f["date"]==d and (f["home"],f["away"])==pair)
              for d,pair in [("2027-03-26",("Kosovo","Austria")),("2027-03-29",("Austria","Moldova"))])
         self.assertEqual((k["group"],k["source_kickoff"],m["source_kickoff"],m["kickoff_status"]),
-            ("L","20:45","20:45","reported_change_unconfirmed"))
+            ("L","20:45","20:45","federation_update"))
+        self.assertEqual(m["display_kickoff"], "18:00")
         self.assertEqual(sum(f["kickoff_status"]=="conditional" for f in data["fixtures"]),6)
+
+    def test_conditional_rules(self):
+        rows = [f for f in build(self.a,self.groups)["fixtures"] if f["kickoff_status"] == "conditional"]
+        for f in rows:
+            role = {"D": "loses", "E": "wins"}[f["group"]]
+            self.assertIn(f"20:45 if Norway {role}", f["note"])
+            self.assertIn(f"18:00 if England {role}", f["note"])
+        linked = [f for f in rows if "simultaneously" in f["note"]]
+        self.assertEqual({(f["home"], f["away"]) for f in linked},
+                         {("Romania", "Belarus"), ("QF2-WIN NOR/ENG", "Sweden")})
+        self.assertEqual({f["date"] for f in linked}, {"2027-11-14"})
+        for kind in ("group", "matchday"):
+            for phrase in ("listed first", "simultaneously"):
+                with self.assertRaisesRegex(ValueError, "kickoff rule"):
+                    parse(source_text(kind).replace(phrase,""),kind)
 
 if __name__ == "__main__":
     unittest.main()

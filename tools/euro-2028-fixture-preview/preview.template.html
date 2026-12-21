@@ -26,11 +26,11 @@ ul.games{list-style:none;padding:0;margin:0}li.game{border-top:1px solid var(--l
 </div>
 <ul id="members" class="members" aria-label="Group members"></ul>
 <p id="count" class="count muted" role="status" aria-live="polite"></p>
-<p class="muted fixture-description"><strong>Kickoff times</strong> are printed source values only. They are not confirmed local or UTC times. Two printed times indicate a UEFA condition. WIN and DFT mean winner and defeated team of a Nations League quarter-final.</p>
+<p class="muted fixture-description"><strong>Kickoff times</strong> follow UEFA’s printed clock (CET), with the ÖFB update marked separately. Times are not converted to your time zone. WIN and DFT mean winner and defeated team of a Nations League quarter-final.</p>
 <ul id="games" class="games" aria-label="Fixtures"></ul>
 <noscript>Enable JavaScript to filter fixtures, or open the included fixtures.json.</noscript>
 </section>
-<footer class="sources"><strong>Sources:</strong> <a href="https://www.uefa.com/euro2028/news/02ac-223e575c25a1-f2bcf1856137-1000--uefa-euro-2028-qualifying-draw-made/">UEFA draw</a> · <a id="group-source">Fixtures by group</a> · <a id="day-source">Fixtures by matchday</a> · <a href="https://www.oefb.at/oefb/Tickets/Tickets/Ticketinfos">ÖFB kickoff note</a>. Source snapshot checked 17 December 2026.</footer>
+<footer class="sources"><strong>Sources:</strong> <a href="https://www.uefa.com/euro2028/news/02ac-223e575c25a1-f2bcf1856137-1000--uefa-euro-2028-qualifying-draw-made/">UEFA draw</a> · <a id="group-source">Fixtures by group</a> · <a id="day-source">Fixtures by matchday</a> · <a href="https://www.oefb.at/oefb/Tickets/Tickets/Ticketinfos">ÖFB kickoff note</a>. UEFA snapshot 17 December 2026. ÖFB update checked 21 December 2026.</footer>
 </main>
 <script type="application/json" id="data">__DATA__</script>
 <script>
@@ -50,10 +50,9 @@ function render(){
   games.replaceChildren(...rows.map(f=>{
     const row=node("li",null,"game"), date=node("time",f.date,"date muted");
     date.dateTime=f.date;date.append(node("span"," · MD "+f.matchday,"muted"));
-    const clock=node("span",f.source_kickoff,f.kickoff_status==="source_only"?"clock":"clock attention");
+    const clock=node("span",f.display_kickoff,f.kickoff_status==="source_only"?"clock":"clock attention");
     row.append(date,node("span",f.home+" vs "+f.away,"teams"),clock);
     if(f.note)row.append(node("p",f.note,"note attention"));
-    else if(f.kickoff_status==="conditional")row.append(node("p","Conditional kickoff in UEFA’s schedule.","note attention"));
     return row;
   }));
 }

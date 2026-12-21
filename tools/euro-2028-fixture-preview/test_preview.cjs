@@ -24,10 +24,10 @@ const url=pathToFileURL(path.join(__dirname,"preview.html")).href;
    assert.match(await page.getByRole("status").textContent(),/8 fixtures · Austria/);
    assert.match(await page.getByText("Kosovo vs Austria").locator("..").innerText(),/2027-03-26.*\n.*Kosovo vs Austria.*\n.*20:45/);
    const m=await page.getByText("Austria vs Moldova").locator("..").innerText();
-   for(const s of ["2027-03-29","20:45","18:00","not confirmed"])assert.ok(m.includes(s));
+   for(const s of ["2027-03-29","20:45","18:00","UEFA approved"])assert.ok(m.includes(s));
    assert.ok(await fit(),"Group L overflows at "+width);
    await page.locator("#group").focus();
-   await page.keyboard.press("Home");
+   await page.keyboard.type("Group A");
    assert.equal(await page.locator("#group").inputValue(),"A");
    assert.equal(await page.locator("#team").inputValue(),"");
    assert.equal(await count(),12);
@@ -42,7 +42,7 @@ const url=pathToFileURL(path.join(__dirname,"preview.html")).href;
    }
    assert.equal(total,192);
    await page.locator("#group").selectOption("E");
-   assert.match(await page.getByText("Romania vs Belarus").locator("..").innerText(),/20:45\/18:00\*[\s\S]*Conditional kickoff/);
+   assert.match(await page.getByText("Romania vs Belarus",{exact:true}).locator("..").innerText(),/20:45\/18:00\*[\s\S]*Norway wins.*England wins.*simultaneously/);
    assert.deepEqual(external,[]);
    assert.deepEqual(errors,[]);
    if(process.env.PREVIEW_SCREENSHOTS){

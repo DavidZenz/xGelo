@@ -32,6 +32,11 @@ def parse(text, kind):
         if not heading or bool(heading[1]) != group_layout:
             raise ValueError(f"{kind}: bad page heading")
         group, matchday = heading.groups()
+        if "20:45/18:00*" in page:
+            if "first kick-off time is applied for the UEFA Nations League quarter-finalist listed first" not in page:
+                raise ValueError(f"{kind}: missing conditional kickoff rule")
+            if (group == "E" or matchday == "10") and "two matches will be played simultaneously" not in page:
+                raise ValueError(f"{kind}: missing simultaneous kickoff rule")
         headings.append(group if group_layout else int(matchday))
         if group_layout:
             header = page[:re.search(r"^\s*MD +DATE", page, re.M).start()].strip().splitlines()
@@ -94,15 +99,26 @@ def validate_draw(members, draw):
 def build(records, members):
     out = []
     for g, md, date, time, home, away in sorted(records, key=lambda row: (row[2],row[0],row[4])):
-        note = None
+        note, status = None, "source_only"
+        display_time = time
+        if time.endswith("*"):
+            if time != "20:45/18:00*" or g not in ("D", "E"):
+                raise ValueError("unreviewed conditional kickoff")
+            status = "conditional"
+            role = "loses" if g == "D" else "wins"
+            note = (f"Conditional kickoff. 20:45 if Norway {role} Nations League quarter-final 2, "
+                    f"18:00 if England {role}.")
+            if g == "E" and md == 10:
+                note += " Romania vs Belarus and the quarter-final winner vs Sweden start simultaneously."
         if (date, home, away) == ("2027-03-29","Austria","Moldova"):
-            note = "ÖFB reports a request for 18:00; not confirmed. The UEFA PDF lists 20:45."
+            display_time, status = "18:00", "federation_update"
+            note = "ÖFB reports that UEFA approved the move from 20:45 in the original PDF to 18:00 in Vienna."
         def entity(label):
             m = SLOT.fullmatch(label)
             return m[1] if m else label
         out.append(dict(group=g, matchday=md, date=date, source_kickoff=time,
                         source_time_heading="KO (CET)", kickoff_utc=None,
-                        kickoff_status="reported_change_unconfirmed" if note else ("conditional" if time.endswith("*") else "source_only"),
+                        kickoff_status=status, display_kickoff=display_time,
                         home=home, away=away, home_entity=entity(home), away_entity=entity(away), note=note))
     return dict(schema_version=1, competition="UEFA EURO 2028 qualifying group stage",
                 sources={kind:dict(url=url,sha256=sha) for kind,(url,sha) in SOURCES.items()},

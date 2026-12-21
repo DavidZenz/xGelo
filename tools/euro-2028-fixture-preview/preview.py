@@ -1,6 +1,6 @@
 """Generate one portable, offline preview. No server, predictions or external assets."""
 import json
-from ingest import BASE, validate, validate_draw
+from ingest import BASE, build, validate, validate_draw
 
 def make_preview(value, template):
     if (value.get("schema_version") != 1 or value.get("forecasts_enabled") is not False
@@ -13,6 +13,8 @@ def make_preview(value, template):
     validate(records, records, value["groups"])
     draw = json.loads((BASE / "draw.json").read_text(encoding="utf-8"))
     validate_draw(value["groups"], draw["groups"])
+    if value != build(records, value["groups"]):
+        raise ValueError("fixture annotations differ from reviewed rules")
     if template.count("__DATA__") != 1:
         raise ValueError("expected one data marker")
     payload = json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
