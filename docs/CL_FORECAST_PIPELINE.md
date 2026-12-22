@@ -94,7 +94,27 @@ The 2026-10-27 production inputs contain 16,277 unique regulation results from 4
 
 Inspect `outputs/club_model/production/fold_metrics.csv` and `promotion_gates.csv` after execution; a successful run installs the immutable club release selected by `outputs/releases/club/approved_release.csv`.
 
-## Current production release
+## Current release and forward evaluation
+
+The selected release `club-v2-722003eeacbcc4875c4fc8dd` retains the venue-only
+baseline. Public forecasts require a promoted team-strength model. The six
+approved tournament assumptions do not grant model or publication authority.
+
+The [22 December evaluation](../outputs/club_model/diagnostics/forward-2026-12-22/README.md)
+tested the approved Elo calibration on 498 unique assessment fixtures. Both
+isolated training runs matched exactly. The challenger passed 23 of 24 gates.
+Its calibration gap of 0.032286 exceeded the 0.010000 maximum. Forecasts
+remain disabled. The forward inventory is separate from the original 26 folds.
+
+With the pinned sources cached, verify the approved inventory and independently
+check the saved results from the repository root.
+
+```sh
+Rscript --vanilla scripts/club_forward_experiment.R --verify
+python3 scripts/verify_club_forward_results.py
+```
+
+## Archived October release and render
 
 `club-v2-7aff9c991e39f1b1459a9418` uses the approved venue-only negative-binomial baseline with raw 1X2 probabilities. It does not distinguish team strength. The Elo candidate improved proper scores but failed the frozen calibration comparison, so it was not promoted. Every absolute integrity/coverage gate and both independent 26-fold executions passed.
 

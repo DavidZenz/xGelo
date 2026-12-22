@@ -1,0 +1,9 @@
+{
+  "schema_version": "club-forward-fold-review-v1",
+  "decision": "approved",
+  "approval_basis": "explicit_owner_decision",
+  "reviewer": "David Zenz",
+  "reviewed_at_utc": "2026-12-22T09:41:08Z",
+  "review_manifest_sha256": "8d51167a698caab6e8eece18729b7549778ffb6dd7e8a74aa9f0b7f33d585cfc",
+  "scope": "Train and independently evaluate the approved challenger on 20 exact forward folds, 80 role sets and 498 unique assessments. Keep all existing gates and keep forecasts disabled until the model passes."
+}

@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
-stopped_at: The CL experiment awaits review of the newly derived forward folds. The retained venue model cannot enable forecasts.
-last_updated: "2026-12-22T09:33:29Z"
+stopped_at: The approved forward experiment failed the calibration gate. CL forecasts remain disabled.
+last_updated: "2026-12-22T09:49:11Z"
 last_activity: 2026-12-22
-last_activity_desc: Applied all six tournament assumptions and verified the independent calibration inventory.
+last_activity_desc: Trained and independently verified 20 paired forward folds. The challenger passed 23 of 24 gates.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -35,11 +35,13 @@ The installed venue model remains ineligible for public forecasts.
 
 The [exact forward inventory](../data/club/production_protocol/review/calibration-2026-12-22/forward/README.md)
 has 20 folds, 80 role sets and 498 unique assessments. R and Python agree on
-every membership. The separate decision on those exact sets remains pending.
-Run `Rscript --vanilla scripts/club_forward_experiment.R --verify` to recheck
-them from cached source pins. After exact review, `--evaluate` runs the two
-isolated fits and gate diagnostics. Publication still requires independent
-release verification. No 2026/27 result has been scored or added to training.
+every membership. The owner separately approved these exact sets on 22 December.
+Both fresh training runs matched byte for byte on every fold. Independent replay
+confirmed the [evaluation](../outputs/club_model/diagnostics/forward-2026-12-22/README.md).
+Elo beat venue on ranked probability score in 19 folds, but its calibration
+gap was 0.032286 against a 0.010000 limit. No assessment result was added
+to training. A different challenger requires fresh assessment evidence.
+Neither the release selector nor the dashboard changed during this experiment.
 
 The seven affected tournament and live suites passed in fresh R sessions.
 Running them in a shared process exposes a pre-existing global dependency
