@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
-stopped_at: CL production blocked on the unpromoted team-strength model and separate pending tournament-policy decision; independent repairs verified.
-last_updated: "2026-12-05T20:13:00Z"
-last_activity: 2026-12-05
-last_activity_desc: Revalidated selected release, failed calibration and pending exact policy review; completed the three-turn blocked audit
+stopped_at: The CL experiment awaits review of the newly derived forward folds. The retained venue model cannot enable forecasts.
+last_updated: "2026-12-22T09:33:29Z"
+last_activity: 2026-12-22
+last_activity_desc: Applied all six tournament assumptions and verified the independent calibration inventory.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -28,7 +28,28 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 
 ## Current Position
 
-Current blocked audit: the selected retained venue release and all seven
+On 22 December the owner approved the 40-file tournament policy and the
+24-file calibration proposal. The normal simulator recognizes the decision
+and reads coefficients for all 36 current clubs. All 36 share connected history.
+The installed venue model remains ineligible for public forecasts.
+
+The [exact forward inventory](../data/club/production_protocol/review/calibration-2026-12-22/forward/README.md)
+has 20 folds, 80 role sets and 498 unique assessments. R and Python agree on
+every membership. The separate decision on those exact sets remains pending.
+Run `Rscript --vanilla scripts/club_forward_experiment.R --verify` to recheck
+them from cached source pins. After exact review, `--evaluate` runs the two
+isolated fits and gate diagnostics. Publication still requires independent
+release verification. No 2026/27 result has been scored or added to training.
+
+The seven affected tournament and live suites passed in fresh R sessions.
+Running them in a shared process exposes a pre-existing global dependency
+in the sealed pending-policy test at test_ucl_live_outcomes.R line 68.
+The integration suite loads the real reader globally. Its approved response
+then conflicts with that test's assumption of an absent or pending reader.
+
+## Earlier audit on 5 December
+
+The selected retained venue release and all seven
 artifacts verify. Elo still fails exactly one of24 gates: calibration delta
 0.0261580183363702 exceeds0.01. The40-file tournament-policy decision remains
 pending; no response or promoted model is inferred. All4656 protected files

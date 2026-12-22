@@ -1,10 +1,10 @@
 {
   "schema_version": "ucl-forecast-policy-owner-review-v1",
   "policy_id": "ucl-conditional-tournament-forecast-v1",
-  "decision": "pending",
-  "approval_basis": null,
-  "reviewer": null,
-  "reviewed_at_utc": null,
+  "decision": "approved",
+  "approval_basis": "explicit_owner_decision",
+  "reviewer": "David Zenz",
+  "reviewed_at_utc": "2026-12-22T09:20:37Z",
   "review_manifest_sha256": "b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819",
-  "note": "Pending explicit owner decision on this exact refreshed 40-file policy inventory. The installed normalization/fold approval is separate. Model calibration gates remain unchanged; the retained venue release cannot enable forecasts."
+  "note": "Owner approved all six assumptions on 22 December 2026 for the exact 40-file inventory. Forecasts must remain disabled until model approval. This grants no official draw or model authority."
 }
