@@ -266,7 +266,9 @@ phase19_targets_production_state <- function(history,roster,protocol,folds) {
   reason<-phase19_targets_first_blocked(history,roster,protocol,folds)
   if(nzchar(reason))return(phase19_targets_blocked(reason))
   accepted<-tryCatch(phase19_resolve_production_club_release(),error=function(error)NULL)
-  if(!is.null(accepted) && identical(accepted$model_contract$schema_version,"phase19-club-release-v2")) {
+  if(is.null(accepted) && file.exists(file.path(phase19_club_release_production_root(),"approved_release.csv")))
+    return(phase19_targets_blocked("selected_club_release_invalid"))
+  if(!is.null(accepted) && accepted$model_contract$schema_version %in% c("phase19-club-release-v2","phase19-club-release-v3")) {
     bundle<-readRDS(file.path(accepted$release_root,"production_evidence.rds"))
     result<-list(status="ready",reason_code="",release=accepted,evidence=bundle$evidence,
       decision=bundle$evidence$decision,execution_mode="approved_release_reused")
@@ -289,9 +291,18 @@ phase19_targets_production_projection <- function(execution,role) {
   authority<-switch(role,
     rating=list(engine=evidence$recipe$rating_engine,parameters=release$rating_parameters,
       final_fit_sha256=release$model$fit_sha256),
-    candidates=lapply(evidence$fold_results,function(fold)list(candidate=fold$candidate$fit,incumbent=fold$incumbent$fit)),
+    candidates=lapply(evidence$fold_results,function(fold) {
+      if (identical(release$model_contract$schema_version,"phase19-club-release-v3"))
+        return(list(candidate=fold$candidate$fit_sha256,incumbent=fold$incumbent$fit_sha256))
+      list(candidate=fold$candidate$fit,incumbent=fold$incumbent$fit)
+    }),
     predictions=lapply(evidence$fold_results,function(fold)list(candidate=fold$candidate$predictions,incumbent=fold$incumbent$predictions)),
-    scores=lapply(evidence$fold_results,function(fold)list(candidate=fold$candidate$scores,incumbent=fold$incumbent$scores,summary=fold$summary)),
+    scores=lapply(evidence$fold_results,function(fold) {
+      if (identical(release$model_contract$schema_version,"phase19-club-release-v3"))
+        return(list(candidate=fold$summary[startsWith(names(fold$summary),"candidate_")],
+                    incumbent=fold$summary[startsWith(names(fold$summary),"incumbent_")],summary=fold$summary))
+      list(candidate=fold$candidate$scores,incumbent=fold$incumbent$scores,summary=fold$summary)
+    }),
     evaluation=evidence,decision=evidence$decision,release=release)
   artifact_files<-switch(role,evaluation=file.path(release$release_root,c("production_evidence.rds","reports/fold_metrics.csv","reports/promotion_gates.csv")),
     release=list.files(release$release_root,recursive=TRUE,full.names=TRUE),character())

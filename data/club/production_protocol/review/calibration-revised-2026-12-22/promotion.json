@@ -1,0 +1,10 @@
+{
+  "schema_version": "club-revised-promotion-v1",
+  "decision": "approved",
+  "approval_basis": "explicit_owner_decision",
+  "reviewer": "David Zenz",
+  "reviewed_at_utc": "2026-12-22T11:22:53Z",
+  "evaluation_sha256": "2385224054b277ab6aae6bb14ec2a1e6eec140b881bf7b3525160534f7a87af7",
+  "review_manifest_sha256": "80a9ee649c8e46f56205e70ed71882ab2ac8f8e9cc913f3f2b5329e4b8644967",
+  "scope": "Promote the revised CL model to production, integrate the calibration into live predictions, run all release checks and enable public forecasts once everything passes."
+}

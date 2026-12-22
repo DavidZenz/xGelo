@@ -4,7 +4,7 @@
   "decision": "approved",
   "approval_basis": "explicit_owner_decision",
   "reviewer": "David Zenz",
-  "reviewed_at_utc": "2026-12-22T09:20:37Z",
-  "review_manifest_sha256": "b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819",
-  "note": "Owner approved all six assumptions on 22 December 2026 for the exact 40-file inventory. Forecasts must remain disabled until model approval. This grants no official draw or model authority."
+  "reviewed_at_utc": "2026-12-22T11:47:46Z",
+  "review_manifest_sha256": "90fb80cf1403359fe65375e57875abf3fba4fcf0d109ca79cf0e8567038df088",
+  "note": "Owner approved the exact 41-file tournament inventory including the publication reader and two revised calibration integrations. All six assumptions and all 24 model gates remain unchanged. Production validation is required."
 }

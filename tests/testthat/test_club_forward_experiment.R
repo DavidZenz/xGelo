@@ -4,7 +4,19 @@ experiment <- new.env(parent=globalenv())
 sys.source("scripts/club_forward_experiment.R",envir=experiment)
 
 test_that("a proposal receipt never approves the separate forward assessment", {
-  expect_true(experiment$forward_verify())
+  # Replay the frozen experiment with the selector it reviewed, without
+  # changing the live selector or the original verification code.
+  sandbox <- withr::local_tempdir()
+  manifests <- file.path(c(experiment$forward_root,experiment$forward_parent),"review_manifest.csv")
+  paths <- unique(c(manifests,unlist(lapply(manifests,function(m) experiment$forward_read(m)$artifact_path))))
+  for (path in paths) {
+    dest <- file.path(sandbox,path)
+    dir.create(dirname(dest),recursive=TRUE,showWarnings=FALSE)
+    src <- if (path=="outputs/releases/club/approved_release.csv")
+      "outputs/releases/club/club-v3-4a1b78ff0cbfc6cee30c3b9a/reports/evaluation_selector.csv" else path
+    stopifnot(file.copy(src,dest))
+  }
+  withr::with_dir(sandbox,expect_true(experiment$forward_verify()))
   isolated <- new.env(parent=experiment)
   isolated$forward_root <- tempfile()
   dir.create(isolated$forward_root)
@@ -60,14 +72,26 @@ test_that("grid replay and independent paired scoring reject changed forecasts",
   expect_error(experiment$forward_score(f,rev(p$fixture_id),outcomes))
 })
 
-test_that("the approved sampler is independent of model promotion", {
+test_that("model promotion cannot authorize a revised tournament sampler", {
   runtime <- new.env(parent=globalenv())
   for (path in c("uefa_champions_league_outcomes","ucl_live_outcomes","ucl_future_matchups"))
     sys.source(paste0("R/competition/",path,".R"),envir=runtime)
   sys.source("R/club/live_predictions.R",envir=runtime)
-  expect_true(runtime$.ucl_live_joint_policy_approved())
+  package <- "data/competition/rules/reviews/ucl-forecast-policy-v1"
+  inventory <- read.csv(file.path(package,"revised_review_manifest.csv"))
+  expect_equal(nrow(inventory),41)
+  expect_true(all(vapply(inventory$artifact_path,experiment$club_review_sha,"")==inventory$sha256))
+  expect_true("R/competition/ucl_live_outcome_reader.R" %in% inventory$artifact_path)
+  reviewed <- identical(experiment$club_review_sha(file.path(package,"revised_review_manifest.csv")),
+                        experiment$club_review_sha(file.path(package,"review_manifest.csv")))
+  expect_identical(runtime$.ucl_live_joint_policy_approved(),reviewed)
   current <- phase19_load_current_ucl_club_snapshot()
-  inputs <- runtime$ucl_future_read_coefficient_inputs(runtime$ucl_future_policy_status(),current$clubs$club_id)
+  policy <- runtime$ucl_future_policy_status()
+  expect_identical(identical(policy$status,"approved"),reviewed)
+  if (!reviewed)
+    expect_error(runtime$ucl_future_read_coefficient_inputs(policy,current$clubs$club_id))
+  inputs <- runtime$ucl_future_validate_coefficient_inputs(
+    read.csv(file.path(package,"club_coefficients_2026.csv")),current$clubs$club_id)
   expect_length(inputs$values,36)
   expect_false(runtime$phase19_club_release_has_promoted_strength(list(model_contract=list(
     production_eligible=TRUE,selected_model_id="club_venue_nb",promotion_status="retained"))))

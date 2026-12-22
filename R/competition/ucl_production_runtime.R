@@ -35,7 +35,7 @@
   if (!all(required %in% modules) || anyDuplicated(modules) ||
       any(grepl("(^|/)\\.\\.(/|$)", modules)))
     stop("Fixed CL CLI dependency inventory is incomplete", call. = FALSE)
-  c(cli, modules, "R/competition/ucl_live_outcome_reader.R",
+  c(cli, modules, "R/club/revised_release.R", "R/competition/ucl_live_outcome_reader.R",
     "R/competition/ucl_production_runtime.R")
 }
 .ucl_runtime_binding <- function() {

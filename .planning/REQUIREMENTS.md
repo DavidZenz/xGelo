@@ -27,7 +27,7 @@
 - [ ] **UCLRULE-01**: Users can see a recomputed 36-club league-phase table with accessible top-8, ranks 9-24, and ranks 25-36 qualification bands.
 - [ ] **UCLRULE-02**: Interim and final editioned tie-breakers execute in official order and expose the decisive criterion or an unresolved rank when required evidence is unavailable.
 - [ ] **UCLRULE-03**: Users can inspect the accepted eight-opponent schedule, matchday, venue, kickoff, status, and score for every league-phase club.
-- [ ] **UCLOUT-01**: Users can see immutable pre-kickoff home/draw/away, expected-goals, and likely-score forecasts only when an approved club release covers the fixture.
+- [x] **UCLOUT-01**: Users can see immutable pre-kickoff home/draw/away, expected-goals, and likely-score forecasts only when an approved club release covers the fixture.
 - [ ] **UCLOUT-02**: Users can see mutually exclusive top-8, play-off, and eliminated probabilities plus rank and cut-line distributions conditioned on accepted completed results.
 - [ ] **UCLOUT-03**: Simulations represent only legal rank-constrained knockout play-off and round-of-16 paths and condition on accepted draw artifacts when available.
 - [ ] **UCLOUT-04**: Knockout simulation handles two legs, aggregate scores, extra time, penalties, the absence of the away-goals rule, ranking-based leg order, and a neutral final.
@@ -93,7 +93,7 @@ Each active v4.0 requirement will map to exactly one roadmap phase.
 | UCLRULE-01 | Phase 20 | Pending |
 | UCLRULE-02 | Phase 20 | Pending |
 | UCLRULE-03 | Phase 20 | Pending |
-| UCLOUT-01 | Phase 20 | Pending |
+| UCLOUT-01 | Phase 20 | Complete |
 | UCLOUT-02 | Phase 20 | Pending |
 | UCLOUT-03 | Phase 20 | Pending |
 | UCLOUT-04 | Phase 20 | Pending |

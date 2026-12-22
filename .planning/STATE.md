@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v4.0
 milestone_name: UEFA Champions League Forecast Dashboard
-current_phase: 19
-current_phase_name: independent-club-forecast-authority
-status: blocked
-stopped_at: Revised CL model passed both evaluations. Production promotion and release validation are outstanding. Forecasts remain disabled.
-last_updated: "2026-12-22T11:15:21Z"
+current_phase: 20
+current_phase_name: ucl-rules-state-and-tournament-outcomes
+status: in_progress
+stopped_at: CL match forecasts published and verified. Tournament production validation in progress.
+last_updated: "2026-12-22T11:47:46Z"
 last_activity: 2026-12-22
-last_activity_desc: Both independent runs passed all 24 gates on 340 matches. Python confirmed the scores and decisions.
+last_activity_desc: Verified all 36 match forecasts on Pages. Owner approved the revised 41-file tournament inventory.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -24,7 +24,7 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-09-19)
 
 **Core value:** Accurate, calibrated football forecasting without dependence on paid data feeds.
-**Current focus:** Phase 19 — independent club forecast authority
+**Current focus** — Phase 20 tournament validation
 
 ## Current Position
 
@@ -39,9 +39,12 @@ byte for byte. The calibration gap was 0.009657 against a 0.010000 limit.
 The 340 unique domestic matches have now been assessed in both fold families.
 All 36 current clubs have connected history. No assessment outcome entered training.
 
-CLUBMOD-04 remains open. Production needs the revised calibration in the
-live prediction path and a validated, promoted Elo release. The approved
-experiment leaves the venue selector and public forecasts unchanged.
+CLUBMOD-04 and UCLOUT-01 are complete. The [promoted Elo model](../outputs/releases/club/club-v3-4a1b78ff0cbfc6cee30c3b9a/reports/model_card.md)
+provides calibrated home, draw and away probabilities for all 36 upcoming fixtures.
+The [public dashboard](https://davidzenz.github.io/xGelo/competitions/champions-league/)
+also shows 108 completed fixtures. All 14 published files matched the staged batch.
+The owner approved the [41-file tournament inventory](../data/competition/rules/reviews/ucl-forecast-policy-v1/review_manifest.csv)
+with all six assumptions unchanged. Tournament publication requires separate validation.
 
 ## Previous forward evaluation
 
@@ -296,7 +299,7 @@ Progress: [██████████] 100%
 | Phase | Name | Requirements | Status |
 |-------|------|--------------|--------|
 | 18 | Club and UCL Source Contracts | 6 | Accepted live and historical sources; audits passed (6/6) |
-| 19 | Independent Club Forecast Authority | 5 | Approved normalization and dual 26-fold rerun verified. Elo calibration failed and the refit venue baseline was retained. |
+| 19 | Independent Club Forecast Authority | 5 | Approved revised Elo model promoted and verified in live predictions (5/5) |
 | 20 | UCL Rules, State, and Tournament Outcomes | 9 | Mechanics under QA; genuine tournament production incomplete/gated |
 | 21 | N-Edition Dashboard and Atomic Publication | 5 | Three-route factual release published; full milestone verification pending |
 | 22 | Automated Refresh and Release Hardening | 4 | Corrected manual and ordinary scheduled publication verified; full CL milestone hardening remains gated |
@@ -401,8 +404,8 @@ Progress: [██████████] 100%
 ### Blockers/Concerns
 
 - Production automation is conditional on provider rights, retention, attribution, quota, schema, completeness, and freshness acceptance.
-- All 36 clubs have connected accepted history and the normalization/fold approval is installed. Elo promotion remains withheld by the predeclared calibration gate; the retained venue baseline does not authorize public match or tournament forecasts.
-- Late UEFA tie-break evidence needs either a permitted source or an explicit unresolved-rank release tolerance.
+- The calibration margin is narrow and the evaluation covers domestic leagues. Training data end before 27 October 2026.
+- The approved tournament policy treats unresolved disciplinary order as a simulation assumption. It cannot certify factual positions or an official draw.
 - Required Phase 12/14 regression gate is blocked by pre-existing missing outputs/releases/phase12-wc2026-incumbent-retained-v1/model/approved_model.rds; restore the genuine artifact before rerunning.
 
 ## Deferred Items

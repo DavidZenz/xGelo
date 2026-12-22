@@ -279,8 +279,15 @@ def copy_workspace(root, destination):
         if src.exists():
             shutil.copytree(src, destination / relative, copy_function=copy_file,
                             ignore=shutil.ignore_patterns(".git", "__pycache__", "*.lock", "checkpoints"))
-    for name in ("renv.lock", "DESCRIPTION"):
+    # The CL tournament policy authenticates these tests alongside runtime
+    # code. Keep the snapshot self-contained without executing the tests.
+    for name in ("renv.lock", "DESCRIPTION",
+                 "tests/testthat/test_ucl_future_integration.R",
+                 "tests/testthat/test_ucl_future_matchups.R",
+                 "tests/testthat/test_ucl_joint_score_view.R",
+                 "tests/testthat/test_ucl_live_outcomes.R"):
         if (root/name).is_file():
+            (destination/name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root/name, destination/name)
     # The approved national release callback authenticates the frozen baseline
     # inventory before loading its release, even in accepted-state read mode.

@@ -41,14 +41,54 @@ phase19_live_club_rating_runtime <- function() {
   runtime
 }
 
+phase19_live_calibrate <- function(raw,temperature,bands=NULL) {
+  if(is.null(bands)) return(phase19_club_temperature_transform(raw,temperature))
+  if(!identical(bands$away,1.75) || !identical(bands$home,2.25) ||
+     !identical(bands$continuous,.05) || !identical(dim(bands$rates),c(3L,3L)) ||
+     any(!is.finite(bands$rates)) || any(bands$rates<=0) || any(abs(rowSums(bands$rates)-1)>1e-10) ||
+     length(raw)!=3L || any(!is.finite(raw)) || any(raw<=0) || abs(sum(raw)-1)>1e-10)
+    phase19_live_club_abort("invalid_live_calibration","Invalid fixed odds calibration inputs")
+  group <- 1L + (raw[[1]]*bands$away >= raw[[3]]) + (raw[[1]] >= bands$home*raw[[3]])
+  unname((1-bands$continuous)*bands$rates[group,]+bands$continuous*raw)
+}
+
+# Use the final production fit's exact history replay. A new accepted fixture
+# generation may change the source identity, but never the reviewed roster.
+phase19_revised_live_ratings <- function(release,current) {
+  frozen <- release$ratings
+  params <- release$rating_parameters
+  training <- release$training
+  stopifnot(release$model_contract$release_id==phase19_revised_id,
+    current$status=="ready",current$authority_mode=="production",!current$fixture_authority,
+    nrow(current$clubs)==36L,all(frozen$prior_match_count[match(current$clubs$club_id,frozen$club_id)]>0))
+  times <- format(as.POSIXct(frozen$last_evidence_available,origin="1970-01-01",tz="UTC"),
+                  "%Y-%m-%dT%H:%M:%SZ",tz="UTC")
+  stopifnot(all(times<training$cutoff_utc),sum(frozen$prior_match_count)==2L*release$model$fit_row_count)
+  clubs <- frozen[c("club_id","rating","prior_match_count")]
+  clubs$last_evidence_available_at_utc <- times
+  state <- list(schema_version="phase19-club-rating-state-v1",hash_encoding_version=phase18_canonical_encoding_v2(),
+    forecast_domain="club",entity_kind="club",authority_mode="production",fixture_authority=FALSE,
+    promotion_eligible=TRUE,training_snapshot_sha256=training$snapshot_sha256,current_snapshot_sha256=current$snapshot_sha256,
+    training_generation_id=training$accepted_generation_id,current_generation_id=current$source_generation_id,
+    current_edition_id=current$edition_id,training_club_registry_sha256=training$club_registry_sha256,
+    current_identity_registry_sha256=current$identity_registry_sha256,current_roster_sha256=current$roster_sha256,
+    parameter_sha256=params$parameter_sha256,parameters=params,as_of_boundary=training$cutoff_utc,
+    last_evidence_available_at_utc=max(times),last_batch_sha256="",clubs=clubs,state_sha256="")
+  class(state) <- c("phase19_club_rating_state","list")
+  state$state_sha256 <- phase19_club_rating_state_hash(state)
+  phase19_validate_club_rating_state(state)
+  list(status="ready",state=state,cutoff_utc=training$cutoff_utc,parameter_sha256=params$parameter_sha256,
+       replay_digest_sha256=release$model$rating_evidence_sha256)
+}
+
 # Internal inference boundary; production callers enter through the fixed resolver
 # below. Diagnostic callers enter through the explicitly named fixture API.
 .phase19_live_club_predict <- function(fit, calibrator, training, current, replay,
     matches, information_cutoff_utc, release_id, model_sha256, calibrator_sha256,
-    authority_mode, primary_probability_view = "calibrated_1x2") {
+    authority_mode, primary_probability_view = "calibrated_1x2", revised_release = NULL) {
   phase19_validate_club_goal_fit(fit)
   phase19_validate_club_calibrator(calibrator, require_fitted = TRUE)
-  phase19_validate_club_training_snapshot(training, authority_mode)
+  if(is.null(revised_release)) phase19_validate_club_training_snapshot(training, authority_mode)
   phase19_validate_current_ucl_club_snapshot(current, authority_mode)
   if (!identical(fit$forecast_domain, "club") ||
       !identical(calibrator$forecast_domain, "club") ||
@@ -70,7 +110,13 @@ phase19_live_club_rating_runtime <- function() {
       "The accepted history does not support the current club rating roster."))
   }
   rating_runtime <- phase19_live_club_rating_runtime()
-  rating_runtime$phase19_validate_club_rating_replay(replay, training, current)
+  if(is.null(revised_release)) {
+    rating_runtime$phase19_validate_club_rating_replay(replay, training, current)
+  } else {
+    stopifnot(authority_mode=="production",release_id==phase19_revised_id,
+      identical(revised_release$model,fit),identical(revised_release$calibrator,calibrator),
+      identical(revised_release$training,training),identical(replay,phase19_revised_live_ratings(revised_release,current)))
+  }
   if (replay$cutoff_utc > information_cutoff_utc ||
       !identical(as.character(replay$parameter_sha256), as.character(fit$rating_parameter_sha256))) {
     phase19_live_club_abort("rating_parent_mismatch", "Current rating evidence must use the frozen model parameters and prior information.")
@@ -118,7 +164,7 @@ phase19_live_club_rating_runtime <- function() {
       rating <- rated$predictions[i, , drop = FALSE]
       grid <- phase19_club_goal_distribution(fit, rating$fixture_id, means$home[i], means$away[i])
       market <- phase19_club_goal_grid_markets(grid)
-      calibrated <- phase19_club_temperature_transform(unlist(market[c("p_home", "p_draw", "p_away")]), calibrator$temperature)
+      calibrated <- phase19_live_calibrate(unlist(market[c("p_home", "p_draw", "p_away")]), calibrator$temperature, revised_release$bands)
       primary <- if (identical(primary_probability_view, "calibrated_1x2")) calibrated else unlist(market[c("p_home", "p_draw", "p_away")])
       row <- data.frame(fixture_id = rating$fixture_id, kickoff_utc = instant,
         home_club_id = rating$home_club_id, away_club_id = rating$away_club_id,
@@ -229,7 +275,8 @@ phase19_forecast_current_ucl <- function(information_cutoff_utc = format(Sys.tim
       return(phase19_live_club_absence("team_strength_calibration_not_accepted",
         "Match predictions are disabled pending validation of the team-strength model."))
     }
-    training <- phase19_load_club_training_snapshot()
+    revised <- if(!is.null(release$bands)) release else NULL
+    training <- if(is.null(revised)) phase19_load_club_training_snapshot() else release$training
     current <- phase19_load_current_ucl_club_snapshot()
     if (!identical(training$status, "ready") || !identical(current$status, "ready"))
       return(phase19_live_club_absence("accepted_club_inputs_unavailable", "Accepted historical training and current club snapshots are required."))
@@ -241,7 +288,8 @@ phase19_forecast_current_ucl <- function(information_cutoff_utc = format(Sys.tim
     replay_cutoff <- min(information_cutoff_utc, as.character(training$cutoff_utc))
     message("UCL_FORECAST replaying accepted historical ratings")
     rating_runtime <- phase19_live_club_rating_runtime()
-    replay <- rating_runtime$phase19_replay_club_ratings(training, current, parameters, replay_cutoff)
+    replay <- if(is.null(revised)) rating_runtime$phase19_replay_club_ratings(training, current, parameters, replay_cutoff) else
+      phase19_revised_live_ratings(release,current)
     message("UCL_FORECAST independently verifying ratings and predicting fixtures")
     source <- phase18_read_ucl_refresh_current(file.path(.phase19_club_project_root, "data/competition/accepted"),
       file.path(.phase19_club_project_root, "data/competition/registries"))
@@ -251,7 +299,7 @@ phase19_forecast_current_ucl <- function(information_cutoff_utc = format(Sys.tim
     .phase19_live_club_predict(fit, release$calibrator, training, current, replay,
       source$accepted$tables$matches, information_cutoff_utc, release$release_id,
       release$model_contract$model_sha256, release$model_contract$calibrator_sha256, "production",
-      release$model_contract$primary_probability_view)
+      release$model_contract$primary_probability_view, revised)
   }, phase19_club_production_error = function(error) phase19_live_club_absence(error$reason_code, conditionMessage(error)),
      phase19_club_release_error = function(error) phase19_live_club_absence(error$reason_code, conditionMessage(error)),
      phase19_club_contract_error = function(error) phase19_live_club_absence(error$reason_code, conditionMessage(error)),
