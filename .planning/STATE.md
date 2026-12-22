@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
-stopped_at: The approved forward experiment failed the calibration gate. CL forecasts remain disabled.
-last_updated: "2026-12-22T09:49:11Z"
+stopped_at: Revised calibration and the exact 340-match inventory await owner review. CL forecasts remain disabled.
+last_updated: "2026-12-22T10:10:12Z"
 last_activity: 2026-12-22
-last_activity_desc: Trained and independently verified 20 paired forward folds. The challenger passed 23 of 24 gates.
+last_activity_desc: Tested revised calibration on two development windows and independently verified eight new folds.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,17 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus:** Phase 19 — independent club forecast authority
 
 ## Current Position
+
+The [revised proposal](../data/club/production_protocol/review/calibration-revised-2026-12-22/README.md)
+uses fixed odds ratios, partial draw pooling and 5% raw Elo probabilities.
+Its two development gaps were 0.01558 and 0.01458, above the 0.01000 limit.
+The new assessment inventory has 340 previously unscored matches from four
+domestic leagues in eight folds with 32 exact role sets. No fresh labels
+were scored. The method, sources, 72 mappings and exact folds await the
+owner decision before training and independent evaluation. All 24 gates
+and the live selector remain unchanged.
+
+## Previous forward evaluation
 
 On 22 December the owner approved the 40-file tournament policy and the
 24-file calibration proposal. The normal simulator recognizes the decision
