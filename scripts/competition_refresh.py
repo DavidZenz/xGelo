@@ -40,6 +40,9 @@ SCHEMA = "xgelo-competition-refresh-v1"
 ROUTES = {"nations-league":"uefa_nations_league_2026_27",
           "euro-qualifying":"uefa_euro_2028_qualifying", "champions-league":"ucl_2026_27"}
 PUBLIC_BASE_URL = "https://davidzenz.github.io/xGelo/competitions/"
+# A 10k CL build takes about 90 minutes before the two independent reads.
+# Reserve time for both reads without reducing simulation count or QA.
+CL_BUILD_TIMEOUT = 4 * 3600
 
 
 def public_paths():
@@ -1018,7 +1021,7 @@ def refresh(args, root=ROOT):
                     cl_started = dt.datetime.now(dt.timezone.utc)
                     run.command("champions_league_outcomes", [executable, "--vanilla",
                         "scripts/refresh_ucl_outcomes.R", "--simulations="+str(args.cl_simulations)],
-                        cwd=workspace, env=stage_env)
+                        cwd=workspace, env=stage_env, timeout=CL_BUILD_TIMEOUT)
                     run.record["cl_outcome_build"] = read_cl_build_diagnostic(workspace, args.cl_simulations, cl_started)
                     run.record["cl_outcome_build_report_sha256"] = sha(workspace/"outputs/competition/ucl_2026_27/refresh_build_status.json")
                     run.save()

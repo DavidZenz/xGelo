@@ -28,10 +28,10 @@
 - [ ] **UCLRULE-02**: Interim and final editioned tie-breakers execute in official order and expose the decisive criterion or an unresolved rank when required evidence is unavailable.
 - [ ] **UCLRULE-03**: Users can inspect the accepted eight-opponent schedule, matchday, venue, kickoff, status, and score for every league-phase club.
 - [x] **UCLOUT-01**: Users can see immutable pre-kickoff home/draw/away, expected-goals, and likely-score forecasts only when an approved club release covers the fixture.
-- [ ] **UCLOUT-02**: Users can see mutually exclusive top-8, play-off, and eliminated probabilities plus rank and cut-line distributions conditioned on accepted completed results.
+- [x] **UCLOUT-02**: Users can see mutually exclusive top-8, play-off, and eliminated probabilities plus rank and cut-line distributions conditioned on accepted completed results.
 - [ ] **UCLOUT-03**: Simulations represent only legal rank-constrained knockout play-off and round-of-16 paths and condition on accepted draw artifacts when available.
-- [ ] **UCLOUT-04**: Knockout simulation handles two legs, aggregate scores, extra time, penalties, the absence of the away-goals rule, ranking-based leg order, and a neutral final.
-- [ ] **UCLOUT-05**: Each club's progression probabilities reconcile with league-phase bands and remain monotone through play-off, round of 16, quarter-final, semi-final, final, and champion stages.
+- [x] **UCLOUT-04**: Knockout simulation handles two legs, aggregate scores, extra time, penalties, the absence of the away-goals rule, ranking-based leg order, and a neutral final.
+- [x] **UCLOUT-05**: Each club's progression probabilities reconcile with league-phase bands and remain monotone through play-off, round of 16, quarter-final, semi-final, final, and champion stages.
 - [ ] **UCLOUT-06**: Repeated simulations with identical source, rules, model, and seed inputs reproduce byte-equivalent outcome artifacts.
 
 ### Dashboard and Atomic Publication
@@ -94,10 +94,10 @@ Each active v4.0 requirement will map to exactly one roadmap phase.
 | UCLRULE-02 | Phase 20 | Pending |
 | UCLRULE-03 | Phase 20 | Pending |
 | UCLOUT-01 | Phase 20 | Complete |
-| UCLOUT-02 | Phase 20 | Pending |
+| UCLOUT-02 | Phase 20 | Complete |
 | UCLOUT-03 | Phase 20 | Pending |
-| UCLOUT-04 | Phase 20 | Pending |
-| UCLOUT-05 | Phase 20 | Pending |
+| UCLOUT-04 | Phase 20 | Complete |
+| UCLOUT-05 | Phase 20 | Complete |
 | UCLOUT-06 | Phase 20 | Pending |
 | UCLDASH-01 | Phase 21 | Pending |
 | UCLDASH-02 | Phase 21 | Pending |
@@ -117,6 +117,8 @@ Each active v4.0 requirement will map to exactly one roadmap phase.
 
 ---
 *Requirements defined: 2026-09-19*
-*Last updated: 2026-09-19 after roadmap creation*
+*Updated 22 December 2026 after the CL tournament release*
 
 2026-10-27 production evidence: immutable selector `outputs/releases/club/approved_release.csv` resolves `club-v2-7aff9c991e39f1b1459a9418`. The predeclared venue NB incumbent was retained after all absolute gates and two independent 26-fold replays passed; Elo promotion was refused by its frozen calibration gate. The release includes the model card, byte manifest and source-backed evaluation evidence.
+
+The [22 December release](operations/cl-revised-release-2026-12-22.md) supersedes the October selector. The dashboard shows pre-draw forecasts for 36 clubs. UCLOUT-03 remains open for official draw conditioning and UCLOUT-06 for a repeat simulation.

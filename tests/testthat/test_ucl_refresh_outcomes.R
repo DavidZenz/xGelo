@@ -82,6 +82,25 @@ test_that("forged build success fails closed before reading or exposing an outco
   expect_false(file.exists(file.path(project, "outputs/competition/ucl_2026_27/outcomes_current.json")))
 })
 
+test_that("a failed independent read preserves its rejection code without granting authority", {
+  project <- ucl_refresh_test_project()
+  env <- ucl_refresh_test_env(project)
+  facade <- new.env(parent = baseenv())
+  facade$ucl_build_production_outcomes <- function(information_cutoff_utc, ...)
+    list(production_eligible = TRUE, information_cutoff_utc = information_cutoff_utc)
+  facade$.ucl_runtime_load <- function()
+    list(phase20_ucl_runtime = list(ucl_live_validate_result = function(x) TRUE))
+  facade$.ucl_runtime_in_project <- function(callback) callback()
+  facade$ucl_read_production_outcomes <- function()
+    list(status = "blocked", reason_code = "rank_parent_mismatch")
+  env$.ucl_refresh_facade <- function() facade
+  expect_message(report <- env$ucl_refresh_build_main(), "rank_parent_mismatch")
+  expect_identical(report$status, "failed")
+  expect_identical(report$reason_codes, list("rank_parent_mismatch"))
+  expect_false(report$forecast_authority_granted)
+  expect_null(report$publication_manifest_sha256)
+})
+
 test_that("diagnostic publication refuses symlinked output roots", {
   project <- ucl_refresh_test_project(); env <- ucl_refresh_test_env(project)
   foreign <- tempfile("ucl-symlink-target-"); dir.create(foreign)

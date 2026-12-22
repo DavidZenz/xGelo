@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 20
 current_phase_name: ucl-rules-state-and-tournament-outcomes
 status: in_progress
-stopped_at: CL match forecasts published and verified. Tournament production validation in progress.
-last_updated: "2026-12-22T11:47:46Z"
+stopped_at: CL match and tournament forecasts published and verified for 36 clubs.
+last_updated: "2026-12-22T22:07:22Z"
 last_activity: 2026-12-22
-last_activity_desc: Verified all 36 match forecasts on Pages. Owner approved the revised 41-file tournament inventory.
+last_activity_desc: Verified all 14 files on Pages after recovering 10,000 CL simulations.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -24,7 +24,7 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-09-19)
 
 **Core value:** Accurate, calibrated football forecasting without dependence on paid data feeds.
-**Current focus** — Phase 20 tournament validation
+**Current focus** — Phase 20 reproducibility evidence
 
 ## Current Position
 
@@ -44,7 +44,10 @@ provides calibrated home, draw and away probabilities for all 36 upcoming fixtur
 The [public dashboard](https://davidzenz.github.io/xGelo/competitions/champions-league/)
 also shows 108 completed fixtures. All 14 published files matched the staged batch.
 The owner approved the [41-file tournament inventory](../data/competition/rules/reviews/ucl-forecast-policy-v1/review_manifest.csv)
-with all six assumptions unchanged. Tournament publication requires separate validation.
+with all six assumptions unchanged. The independent reader accepted the corrected
+rank export. The [release record](operations/cl-revised-release-2026-12-22.md)
+documents the live pre-draw predictions for all 36 clubs. This release reused
+the saved simulation, so UCLOUT-06 still needs an independent repeat run.
 
 ## Previous forward evaluation
 

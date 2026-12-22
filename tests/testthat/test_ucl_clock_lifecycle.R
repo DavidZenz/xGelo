@@ -28,7 +28,10 @@ test_that("each authority boundary uses its own fixed current-clock default", {
 })
 
 test_that("actual fixed reader retains its real-clock gate without accepted outputs", {
-  env <- ucl_clock_env(); facade <- env$.phase21_cl_facade()
+  source(file.path(ucl_clock_root, "tests/testthat/ucl_sparse_runtime_test_helper.R"), local = TRUE)
+  project <- ucl_sparse_code_test_project(ucl_clock_root)
+  facade <- new.env(parent = baseenv())
+  sys.source(file.path(project, "R/competition/ucl_production_runtime.R"), facade)
   stale <- format(Sys.time()-120, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   old <- facade$ucl_read_production_outcomes(stale)
   current <- facade$ucl_read_production_outcomes()
@@ -106,6 +109,9 @@ test_that("approved rendering repartitions actual accepted-fixture mechanics aft
 
 test_that("presentation rebasing preserves fresh facts and cannot grant fixture authority", {
   env <- ucl_clock_env()
+  source(file.path(ucl_clock_root, "tests/testthat/ucl_sparse_runtime_test_helper.R"), local = TRUE)
+  project <- ucl_sparse_code_test_project(ucl_clock_root)
+  sys.source(file.path(project, "R/dashboard/ucl_persisted_outcome_payload.R"), env)
   facts <- env$phase21_payload_ucl(list(edition_id = "ucl_2026_27", status = "production_blocked"))
   presented <- env$phase21_ucl_attach_persisted_outcomes(facts)
   facts$sections$results$rows <- list(list(Status = "Result awaiting source confirmation", Score = NA_character_))

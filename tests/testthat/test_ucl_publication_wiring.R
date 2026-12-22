@@ -1,10 +1,13 @@
 library(testthat)
 
 ucl_wiring_root <- normalizePath(if (basename(getwd()) == "testthat") "../.." else ".", mustWork = TRUE)
+sys.source(file.path(ucl_wiring_root, "tests/testthat/ucl_sparse_runtime_test_helper.R"), environment())
+ucl_wiring_project <- ucl_sparse_code_test_project(ucl_wiring_root)
 ucl_wiring_namespace <- function() {
   env <- new.env(parent = globalenv())
   withr::local_dir(ucl_wiring_root)
   sys.source(file.path(ucl_wiring_root, "scripts/stage_non_wc_dashboards.R"), env)
+  sys.source(file.path(ucl_wiring_project, "R/dashboard/ucl_persisted_outcome_payload.R"), env$non_wc_runtime)
   env$non_wc_runtime
 }
 ucl_wiring_facts <- function(env) {

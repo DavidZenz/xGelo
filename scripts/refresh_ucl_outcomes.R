@@ -88,8 +88,14 @@ ucl_refresh_build_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     }
     if (isTRUE(result$production_eligible)) {
       read <- facade$ucl_read_production_outcomes()
-      if (!identical(read$status, "available") || !isTRUE(read$production_eligible) ||
-          !isTRUE(facade$ucl_validate_production_outcome_read_result(read)) ||
+      if (!identical(read$status, "available") || !isTRUE(read$production_eligible)) {
+        reason <- read$reason_code
+        if (!is.character(reason) || length(reason) != 1L || is.na(reason) ||
+            !grepl("^[A-Za-z0-9_:-]{1,128}$", reason)) reason <- "reader_unavailable"
+        report$reason_codes <- list(reason)
+        stop("Independent CL read rejected the generation (", reason, ")", call. = FALSE)
+      }
+      if (!isTRUE(facade$ucl_validate_production_outcome_read_result(read)) ||
           !identical(read$publication, result$publication) ||
           !identical(read$information_cutoff_utc, cutoff) ||
           read$tables$simulation_metadata$simulation_count[[1L]] != controls$simulations ||

@@ -87,6 +87,46 @@
   loaded
 }
 
+# The projection retains its league-stage ID for reproducibility. The durable
+# rank table belongs to the final tournament, whose run ID is assigned later.
+.ucl_export_rank_rows <- function(inputs, final, run_id) {
+  if (!is.data.frame(inputs) || !is.data.frame(final) || !nrow(inputs) ||
+      !identical(names(inputs), names(final)) ||
+      !all(c("iteration","club_id","run_id") %in% names(inputs)) ||
+      !is.character(run_id) || length(run_id) != 1L || is.na(run_id) ||
+      !grepl("^ucl-full-[a-f0-9]{32}$", run_id) ||
+      length(unique(inputs$run_id)) != 1L || anyNA(inputs$run_id) ||
+      !all(nzchar(inputs$run_id)) || !identical(unique(final$run_id), run_id))
+    stop("Invalid tournament rank parent", call. = FALSE)
+  canonical <- function(rows) {
+    keys <- rows[c("iteration","club_id")]
+    if (anyNA(keys) || anyDuplicated(keys)) stop("Invalid tournament rank keys", call. = FALSE)
+    rows <- rows[order(keys$iteration,keys$club_id,method="radix"),,drop=FALSE]
+    rownames(rows) <- NULL
+    rows
+  }
+  inputs$run_id <- run_id
+  if (!identical(canonical(inputs),canonical(final)))
+    stop("Tournament rank rows disagree with projection inputs", call. = FALSE)
+  inputs
+}
+
+.ucl_publish_production_build <- function(runtime, result) {
+  if (isTRUE(result$production_eligible)) {
+    if (!isTRUE(runtime$ucl_live_validate_result(result)))
+      stop("Invalid production result before tournament export", call. = FALSE)
+    sim <- result$.simulation
+    if (!is.null(sim$future_projection)) {
+      result$league_rank_inputs <- .ucl_export_rank_rows(
+        result$league_rank_inputs, sim$rank_rows, sim$run_id)
+      hashes <- runtime$.ucl_live_extra_bindings(result$artifact_hashes, result)
+      result$.binding_sha256 <- runtime$.ucl_live_publication_binding(
+        hashes, result$.ledger, result$information_cutoff_utc)
+    }
+  }
+  runtime$.ucl_live_publish_result(result)
+}
+
 ucl_build_production_outcomes <- function(simulations = 10000L, seed = 20260921L,
     information_cutoff_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     write = FALSE, replay_check = FALSE) {
@@ -102,9 +142,14 @@ ucl_build_production_outcomes <- function(simulations = 10000L, seed = 20260921L
   namespace <- .ucl_runtime_load()
   arguments <- c(paste0("--simulations=", simulations), paste0("--seed=", seed),
     paste0("--information-cutoff-utc=", information_cutoff_utc),
-    if (write) "--write" else if (replay_check) "--replay-check" else "--dry-run")
+    if (replay_check) "--replay-check" else "--dry-run")
   options <- namespace$phase20_ucl_parse_args(arguments)
-  .ucl_runtime_in_project(function() namespace$phase20_ucl_build_fixed(options))
+  .ucl_runtime_in_project(function() {
+    result <- namespace$phase20_ucl_build_fixed(options)
+    if (write && identical(result$schema_version,"ucl-live-production-result-v1"))
+      result <- .ucl_publish_production_build(namespace$phase20_ucl_runtime, result)
+    result
+  })
 }
 
 ucl_read_production_outcomes <- function(now_utc = NULL) {
