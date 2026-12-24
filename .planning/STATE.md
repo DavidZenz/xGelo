@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 20
 current_phase_name: ucl-rules-state-and-tournament-outcomes
 status: in_progress
-stopped_at: CL match and tournament forecasts published and verified for 36 clubs.
-last_updated: "2026-12-22T22:07:22Z"
-last_activity: 2026-12-22
-last_activity_desc: Verified all 14 files on Pages after recovering 10,000 CL simulations.
+stopped_at: Verified the interactive CL dashboard for 36 clubs. Tournament replay and official draw conditioning remain open.
+last_updated: "2026-12-24T16:16:04Z"
+last_activity: 2026-12-24
+last_activity_desc: Published the CL dashboard redesign with unchanged forecast rows and verified 14 files on Pages.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,9 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus** — Phase 20 reproducibility evidence
 
 ## Current Position
+
+The [24 December dashboard release](operations/cl-redesign-PLAN.md) added interactive CL views to the existing renderer.
+It retained the 10,000 simulations, model and publication checks. The public bracket illustrates a possible draw.
 
 The [revised proposal](../data/club/production_protocol/review/calibration-revised-2026-12-22/README.md)
 uses fixed odds ratios, partial draw pooling and 5% raw Elo probabilities.

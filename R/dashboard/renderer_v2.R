@@ -288,6 +288,44 @@ phase21_render_section_panel <- function(section, route) {
          reason, if (!length(section$rows) && nzchar(section$reason %||% "")) "" else phase21_render_table(section), legend, '</section>')
 }
 
+# Embed the CL assets at render time. The publication inventory stays fixed and
+# the original HTML tables remain usable when JavaScript is unavailable.
+.cl_asset_dir <- local({
+  paths <- c("R/dashboard/cl", "../../R/dashboard/cl")
+  for (frame in rev(sys.frames())) for (key in c("ofile", "file")) {
+    if (!base::exists(key, frame, inherits = FALSE)) next
+    path <- get(key, frame, inherits = FALSE)
+    if (is.character(path) && length(path) == 1L && !is.na(path) &&
+        basename(path) == "renderer_v2.R") paths <- c(file.path(dirname(path), "cl"), paths)
+  }
+  paths <- paths[dir.exists(paths)]
+  if (length(paths)) normalizePath(paths[[1L]]) else NULL
+})
+
+phase21_cl_interface <- function(metadata) {
+  file <- function(name) file.path(.cl_asset_dir, name)
+  read <- function(name) paste(readLines(file(name), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  image <- function(name, type) paste0("data:image/", type, ";base64,",
+    gsub("[[:space:]]", "", jsonlite::base64_enc(readBin(file(name), "raw", n = file.size(file(name))))))
+  catalog <- jsonlite::fromJSON(read("clubs.json"), simplifyVector = FALSE)
+  same_model <- all(vapply(c("model_release_id","model_sha256","calibrator_sha256"),
+    function(key) identical(metadata[[key]], catalog[[key]]), logical(1)))
+  catalog$clubs <- lapply(catalog$clubs, function(club) {
+    stopifnot(grepl("^club_fd_[0-9]+$", club$id))
+    crest <- paste0("crests/", sub("^club_fd_", "", club$id), ".png")
+    club$crest <- if (file.exists(file(crest))) image(crest, "png") else NULL
+    if (!same_model || !isTRUE(metadata$production_eligible)) club$elo <- NULL
+    if (!same_model || !isTRUE(metadata$production_eligible) ||
+        !identical(metadata$tournament_status, "available")) club$wins <- NULL
+    club
+  })
+  data <- phase21_json_script_escape(jsonlite::toJSON(catalog, auto_unbox = TRUE))
+  paste0('<div id="cl-app" hidden></div><style>body.cl-ready{--stadium:url("',
+    image("stadium.webp", "webp"), '")}', read("dashboard.css"), '</style>',
+    '<script type="application/json" id="cl-catalog">', data, '</script><script>',
+    read("dashboard.js"), '</script>')
+}
+
 phase21_render_dashboard <- function(payload, route = NULL) {
   phase21_validate_payload(payload)
   route <- phase21_html_escape(route %||% "")
@@ -314,7 +352,10 @@ phase21_render_dashboard <- function(payload, route = NULL) {
          phase21_ledger_kpis(payload$metadata, state),
          '<details class="source-details"><summary>How we calculate this: source, model and refresh details</summary>', phase21_render_metadata(payload$metadata), '<p class="credits">', phase21_html_escape(paste(unlist(payload$credits), collapse = " · ")), '</p></details></header>',
          '<nav aria-label="Dashboard sections">', paste(nav, collapse = ""), '</nav>', paste(panels[ready], collapse = ""), pending,
-         '<script type="application/json" id="dashboard-payload">', json, '</script>', phase21_freshness_script(payload$metadata), '</main></body></html>')
+         '<script type="application/json" id="dashboard-payload">', json, '</script>', phase21_freshness_script(payload$metadata), '</main>',
+         if (identical(route, "champions-league") && identical(payload$edition_id, "ucl_2026_27") &&
+             length(payload$sections$standings$rows)) phase21_cl_interface(payload$metadata) else "",
+         '</body></html>')
 }
 
 phase21_render_route_html <- phase21_render_dashboard

@@ -36,8 +36,8 @@
 
 ### Dashboard and Atomic Publication
 
-- [ ] **UCLDASH-01**: Users can browse UCL standings, fixtures, results, club form, match forecasts, rank distributions, qualification bands, knockout paths, and progression probabilities in the shared responsive dashboard.
-- [ ] **UCLDASH-02**: The UCL page shows source freshness, delayed-data status, rules version, model release and cutoff, simulation seed, batch identity, attribution, and last-known-good status.
+- [x] **UCLDASH-01**: Users can browse UCL standings, fixtures, results, club form, match forecasts, rank distributions, qualification bands, knockout paths, and progression probabilities in the shared responsive dashboard.
+- [x] **UCLDASH-02**: The UCL page shows source freshness, delayed-data status, rules version, model release and cutoff, simulation seed, batch identity, attribution, and last-known-good status.
 - [ ] **UCLDASH-03**: Missing enrichment, unresolved ties or draws, and blocked or stale states render explicitly without zero-filling, hidden omission, or fabricated certainty.
 - [ ] **UCLPUB-01**: Public routes, adapters, expected artifacts, output limits, and credits are derived from an enabled-edition registry that supports zero, one, or many editions.
 - [ ] **UCLPUB-02**: Nations League and EURO outputs remain compatible while UCL joins the same staged, validated, atomic promotion, read-back, and rollback transaction.
@@ -99,8 +99,8 @@ Each active v4.0 requirement will map to exactly one roadmap phase.
 | UCLOUT-04 | Phase 20 | Complete |
 | UCLOUT-05 | Phase 20 | Complete |
 | UCLOUT-06 | Phase 20 | Pending |
-| UCLDASH-01 | Phase 21 | Pending |
-| UCLDASH-02 | Phase 21 | Pending |
+| UCLDASH-01 | Phase 21 | Complete |
+| UCLDASH-02 | Phase 21 | Complete |
 | UCLDASH-03 | Phase 21 | Pending |
 | UCLPUB-01 | Phase 21 | Pending |
 | UCLPUB-02 | Phase 21 | Pending |
@@ -117,7 +117,7 @@ Each active v4.0 requirement will map to exactly one roadmap phase.
 
 ---
 *Requirements defined: 2026-09-19*
-*Updated 22 December 2026 after the CL tournament release*
+*Updated 24 December 2026 after the CL dashboard redesign*
 
 2026-10-27 production evidence: immutable selector `outputs/releases/club/approved_release.csv` resolves `club-v2-7aff9c991e39f1b1459a9418`. The predeclared venue NB incumbent was retained after all absolute gates and two independent 26-fold replays passed; Elo promotion was refused by its frozen calibration gate. The release includes the model card, byte manifest and source-backed evaluation evidence.
 
