@@ -101,5 +101,5 @@ euro_render_schedule <- function(payload, registry) {
     }
     group.addEventListener("change",selectGroup);team.addEventListener("change",filter);
     group.value="L";selectGroup();el("filters").hidden=false;
-    })();</script></main></body></html>')
+    })();</script></main>', phase21_national_interface("euro"), '</body></html>')
 }

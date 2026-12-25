@@ -262,7 +262,9 @@ phase21_ledger_head <- function() {
 phase21_decorate_legacy_html <- function(html, metadata, registry = phase21_default_edition_registry()) {
   html <- sub('</head>', paste0(phase21_ledger_head(), '</head>'), html, fixed = TRUE)
   html <- sub('<body>', paste0('<body>', phase21_ledger_topbar(metadata, registry)), html, fixed = TRUE)
-  sub('</body>', paste0(phase21_freshness_script(metadata), '</body>'), html, fixed = TRUE)
+  extra <- if (identical(metadata$edition_id, "uefa_nations_league_2026_27") &&
+               grepl('id="dashboard-data"', html, fixed = TRUE)) phase21_national_interface("nl") else ""
+  sub('</body>', paste0(phase21_freshness_script(metadata), extra, '</body>'), html, fixed = TRUE)
 }
 
 phase21_ledger_kpis <- function(metadata, state) {
@@ -301,6 +303,35 @@ phase21_render_section_panel <- function(section, route) {
   paths <- paths[dir.exists(paths)]
   if (length(paths)) normalizePath(paths[[1L]]) else NULL
 })
+
+# Share the CL stylesheet while keeping both national pages self-contained.
+# Only the presentation catalog is added here. The original dashboard-data
+# script remains the sole source of results, scheduled games and forecasts.
+phase21_national_interface <- function(competition) {
+  stopifnot(competition %in% c("nl", "euro"))
+  root <- file.path(dirname(.cl_asset_dir), "national")
+  read <- function(name) paste(readLines(file.path(root, name), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  image <- function(name, type) {
+    path <- file.path(root, name)
+    paste0("data:image/", type, ";base64,",
+      gsub("[[:space:]]", "", jsonlite::base64_enc(readBin(path, "raw", n = file.size(path)))))
+  }
+  teams <- jsonlite::fromJSON(read("teams.json"), simplifyVector = FALSE)
+  teams <- lapply(teams, function(team) {
+    stopifnot(grepl("^[a-z]{2}(-[a-z]{3})?$", team$flag))
+    team$flag <- image(paste0("flags/", team$flag, ".png"), "png")
+    team
+  })
+  catalog <- list(teams = teams, license = read("flags/LICENSE"))
+  theme <- gsub("cl-ready", "national-ready", read("../cl/dashboard.css"), fixed = TRUE)
+  theme <- gsub("#cl-app", "#national-app", theme, fixed = TRUE)
+  paste0('<div id="national-app" hidden></div><style>body.national-ready{--stadium:url("',
+    image(paste0(competition, ".webp"), "webp"), '")}', theme, '\n', read("dashboard.css"), '</style>',
+    '<script type="application/json" id="national-catalog">',
+    phase21_json_script_escape(jsonlite::toJSON(catalog, auto_unbox = TRUE)), '</script>',
+    '<script>(() => {\n"use strict";\n', read("dashboard.js"), '\n', read(paste0(competition, ".js")),
+    '\nstart();\n})();</script>')
+}
 
 phase21_cl_interface <- function(metadata) {
   file <- function(name) file.path(.cl_asset_dir, name)
