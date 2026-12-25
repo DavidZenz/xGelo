@@ -323,6 +323,16 @@ phase21_national_interface <- function(competition) {
     team
   })
   catalog <- list(teams = teams, license = read("flags/LICENSE"))
+  if (competition == "nl") {
+    # Use the same draw as the stage capture. The browser binds every feeder
+    # to the published pair and both legs before drawing any connections.
+    draw <- file.path(dirname(dirname(dirname(.cl_asset_dir))),
+      "data/competition/rules/nl_2026_27_semifinal_draw.csv")
+    if (file.exists(draw)) {
+      catalog$semifinal_draw <- utils::read.csv(draw, colClasses = "character",
+        stringsAsFactors = FALSE)[c("semifinal_slot", "first_leg_fixture_id", "home_team_id", "away_team_id")]
+    }
+  }
   theme <- gsub("cl-ready", "national-ready", read("../cl/dashboard.css"), fixed = TRUE)
   theme <- gsub("#cl-app", "#national-app", theme, fixed = TRUE)
   paste0('<div id="national-app" hidden></div><style>body.national-ready{--stadium:url("',

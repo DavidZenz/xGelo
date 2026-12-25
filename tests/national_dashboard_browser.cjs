@@ -159,6 +159,31 @@ async function nations() {
   assert.equal(await page.locator('.path.series').count(),12);
   assert.equal(await page.locator('.series .legs>div').count(),24);
   assert.equal(await page.locator('.path:not(.series)').count(),4);
+  const tree=page.locator('.nl-bracket');
+  assert.equal(await tree.locator('.nl-node').count(),8);
+  assert.deepEqual(await tree.locator('.nl-feeder').allTextContents(),[
+    'Winner · NED / POR','Winner · ESP / FRA','Winner · BEL / GER','Winner · NOR / ENG',
+    'Winner of semi-final A','Winner of semi-final B','Loser of semi-final A','Loser of semi-final B'
+  ]);
+  const bracket=['ned','por','esp','fra','bel','deu','nor','eng'].map(c=>'team_'+c);
+  assert.deepEqual(await tree.locator('[data-trace]').evaluateAll(xs=>xs.map(x=>x.dataset.trace)),bracket);
+  for (const [i,id] of bracket.entries()) {
+    const p=nl.progression_probabilities.find(r=>r.team_id===id);
+    const button=tree.locator('[data-trace='+id+']');
+    assert.equal(await button.locator('b').textContent(),pct(p.p_semi_final));
+    await button.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await button.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('[data-field=team]').inputValue(),id);
+    assert.deepEqual(await tree.locator('.nl-node.highlight').evaluateAll(nodes=>
+      nodes.map(n=>[...document.querySelectorAll('.nl-node')].indexOf(n))),[Math.floor(i/2),i<4?4:5,6]);
+    assert.deepEqual(await page.locator('.nl-progression b').allTextContents(),
+      ['p_semi_final','p_final','p_champion','p_third_place'].map(k=>pct(p[k])));
+  }
+  await page.locator('[data-reset]').click();
+  assert.equal(await tree.locator('.selected').count(),0);
+  await page.selectOption('[data-field=team]','team_bih');
+  assert.equal(await tree.count(),0);
   await page.selectOption('[data-field=team]','team_bel');
   assert.equal(await page.locator('.path.series').count(),1);
   await go(page,'predictions');
@@ -230,6 +255,31 @@ async function availability() {
     assert.equal(await disabled.locator(view+' .heat,'+view+' .runner,'+view+' .odds,'+view+' .chance,'+view+' .contender b').count(),0);
   }
   await disabled.close();
+  for (const change of [
+    d=>{d.tournament_tree.find(r=>r.source_fixture_id===2050900).source_fixture_id=1234;},
+    d=>{d.tournament_tree.find(r=>r.source_fixture_id===2050897).home_team_id='team_por';},
+    d=>{d.tournament_tree.push(d.tournament_tree.find(r=>r.source_fixture_id===2050901));}
+  ]) {
+    const incomplete=await open(0,320,change);
+    await go(incomplete,'knockout');
+    assert.equal(await incomplete.locator('.nl-bracket').count(),0);
+    assert.match(await incomplete.locator(view).innerText(),/Bracket pending verification/);
+    await incomplete.close();
+  }
+  const legs=await open(0,390,d=>{
+    d.metadata.monte_carlo_precision.sufficient=false;
+    for (const f of d.tournament_tree.filter(r=>[2050900,2050897].includes(r.source_fixture_id))) {
+      Object.assign(f,{stage_status:'completed',final_home_goals:1,final_away_goals:0});
+      if (f.leg_number===2) Object.assign(f,{penalty_shootout_home_goals:5,penalty_shootout_away_goals:3});
+    }
+  });
+  await go(legs,'knockout');
+  await legs.locator('[data-trace=team_esp]').click();
+  assert.equal(await legs.locator('.nl-feeder').nth(1).textContent(),'France');
+  assert.equal(await legs.locator('.nl-node.highlight').count(),1);
+  assert.equal(await legs.locator('.nl-progression').count(),0);
+  assert.doesNotMatch(await legs.locator('.nl-bracket').innerText(),/%/);
+  await legs.close();
   const fallback=await open(0,390,null,false);
   assert.equal(await fallback.locator('#groups .nl-group-card:visible').count(),14);
   await fallback.close();

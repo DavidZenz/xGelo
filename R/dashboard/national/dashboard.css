@@ -275,3 +275,47 @@ body.national-ready #national-app {
     .odds b {display:block;font-size:13px}
   }
 }
+/* Every pair of feeder centres is half a round apart. Keep the third-place
+   match separate from the title connector. */
+body.national-ready #national-app {
+  .nl-guide {margin:0 22px 10px;color:var(--sub);font-size:14px}
+  .nl-guide a {color:var(--ice);white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
+  .nl-progression {display:flex;align-items:center;gap:14px;padding:12px 20px;margin:16px 22px;background:#1a3051;border-radius:10px}
+  .nl-progression>* {flex:1}
+  .nl-progression>span {color:#b4c6df;font-size:13px}
+  .nl-progression b {display:block;color:white;font-size:18px}
+  .scroll.nl-draw {max-height:none;scroll-snap-type:x proximity;scroll-padding:14px}
+  .nl-bracket {display:flex;gap:40px;padding:6px 22px 18px;min-width:868px}
+  .nl-round {flex:1;min-width:0;scroll-snap-align:start}
+  .nl-round h3 {font-size:16px;margin:0 0 2px;color:#eff4ff;font-weight:600}
+  .nl-round>div {height:536px;display:flex;flex-direction:column;justify-content:space-around;position:relative}
+  .nl-node {position:relative;background:#162744;border:1px solid #334c70;border-radius:10px;padding:0 12px 4px;--wire:#54749f}
+  .nl-caption,.nl-feeder,.nl-entrant,.nl-entrant span,.nl-entrant b {display:flex;align-items:center;gap:9px}
+  .nl-caption {font-weight:500;font-size:12px;min-height:28px;color:#afc7e9;letter-spacing:.02em}
+  .nl-entrant,.nl-feeder {width:100%;min-height:40px;font-size:15px;font-weight:500}
+  .nl-entrant {justify-content:space-between}
+  .nl-entrant+.nl-entrant,.nl-feeder+.nl-feeder {border-top:1px solid #334663}
+  .nl-entrant b {color:#a7cdff;font-weight:600;font-size:14px;gap:3px}
+  .nl-node .crest {width:24px;height:18px}
+  .nl-round:last-child>div>.nl-node {background:linear-gradient(115deg,#203752,#172b48);border-color:#5d83b5}
+  .nl-round:last-child>div>.nl-node .nl-caption {color:#ffdc94;font-size:15px;min-height:34px}
+  .nl-bronze {position:absolute;inset:auto 0 10px}
+  .nl-bronze .nl-node {background:#0d192e}
+  .nl-bronze .nl-caption {font-size:14px}
+  .nl-round:not(:last-child)>div>.nl-node:after,.nl-round:not(:first-child)>div>.nl-node:before {
+    content:'';position:absolute;top:50%;width:21px;border-top:2px solid var(--wire);right:-22px}
+  .nl-round:not(:first-child)>div>.nl-node:before {right:auto;left:-22px}
+  .nl-round:not(:last-child)>div>.nl-node:after {height:67px;border-right:2px solid var(--wire);border-top-right-radius:7px;box-sizing:border-box}
+  .nl-round:not(:last-child)>div>.nl-node:nth-child(even):after {transform:scaleY(-1) translateY(100%)}
+  .nl-round:nth-child(2)>div>.nl-node:after {height:134px}
+  .nl-round>div>.nl-node.highlight {border-color:#80cdff;--wire:#7dd8ff;box-shadow:0 0 0 1px #80cdff}
+  .nl-node .selected,.nl-node .selected b,.nl-entrant:hover {color:#88ddff}
+  .nl-node .selected {font-weight:700}
+  @media(max-width:850px) {
+    .nl-guide {margin:0 14px 12px}
+    .nl-bracket {padding:8px 14px 16px}
+    .nl-entrant {min-height:44px}
+    .nl-progression {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 14px;gap:10px}
+    .nl-progression .club {grid-column:span 2}
+  }
+}

@@ -241,6 +241,91 @@ function scheduleView() {
     note(filtered.length+' matches · UTC'+(finished?' · Confirmed scores':' · Home, draw and away probabilities cover 90 minutes only. Return legs exclude first-leg scores.'))+
     (filtered.length?'<div class="games">'+filtered.map(f=>match(f)).join('')+'</div>':empty('No matches for these filters.')));
 }
+// The per-slot modal pairings are independent. Never thread them together
+// as one simulated draw, or infer the semi-final order from fixture dates.
+function drawPairs(pairs) {
+  const ties=pairs.filter(legs=>legs[0].stage_id==='league_a_quarter_final');
+  if (ties.length!==4 || !Array.isArray(semifinal_draw) || semifinal_draw.length!==4) return;
+  if (semifinal_draw.some(x=>!x)) return;
+  const slots=[...semifinal_draw].sort((a,b)=>a.semifinal_slot-b.semifinal_slot);
+  const ordered=slots.map((slot,i)=>ties.find(([a,b,...rest])=>
+    +slot.semifinal_slot===i+1 && String(a.source_fixture_id)===String(slot.first_leg_fixture_id) &&
+    a.home_team_id===slot.home_team_id && a.away_team_id===slot.away_team_id &&
+    a.leg_number===1 && b?.leg_number===2 && !rest.length &&
+    b.home_team_id===a.away_team_id && b.away_team_id===a.home_team_id));
+  if (ordered.some(x=>!x) || new Set(ordered.flat().map(f=>String(f.source_fixture_id))).size!==8) return;
+  const ids=ordered.flat().map(f=>f.home_team_id);
+  if (new Set(ids).size===8 && ids.every(id=>Object.hasOwn(teams,id))) return ordered;
+}
+function titleTree(pairs) {
+  const draw=drawPairs(pairs);
+  if (!draw) return pairs.some(legs=>legs[0].stage_id==='league_a_quarter_final')?
+    note('Bracket pending verification of all four quarter-finals.'):'';
+  const entrants=draw.map(([a])=>[a.home_team_id,a.away_team_id]);
+  const index=entrants.findIndex(ids=>ids.includes(filters.team));
+  if (filters.team && index<0) return ''; // promotion/relegation ties have their own route
+  const side=Math.floor(index/2);
+  const active=i=>i===index && index>=0;
+  const short=id=>esc(teams[id].draw);
+  const club=id=>flag(id)+esc(nameOf(id));
+  const settled=legs=>legs.every(f=>results.includes(f) && clean(f.suppression_reason));
+  function outcome(legs) {
+    if (!settled(legs)) return;
+    const [a,b]=legs, last=b||a;
+    const margin=a.final_home_goals-a.final_away_goals+(b?b.final_away_goals-b.final_home_goals:0);
+    if (margin) return margin>0?a.home_team_id:a.away_team_id;
+    const h=last.penalty_shootout_home_goals, v=last.penalty_shootout_away_goals;
+    if (Number.isInteger(h) && Number.isInteger(v) && h!==v) return h>v?last.home_team_id:last.away_team_id;
+  }
+  const winners=draw.map(outcome);
+  const connected=(stage,ids)=>{
+    if (!ids.every(Boolean)) return;
+    const matches=confirmed.filter(f=>f.stage_id===stage && ids.every(id=>gamesOf(f,id)));
+    if (matches.length===1) return matches[0];
+  };
+  const semis=[0,1].map(i=>winners.slice(i*2,i*2+2));
+  const finalists=semis.map(ids=>{
+    const f=connected('league_a_semi_final',ids);
+    return f && outcome([f]);
+  });
+  const bronze=semis.map((ids,i)=>finalists[i] && ids.find(id=>id!==finalists[i]));
+  const stillIn=side>=0 && (!winners[index] || winners[index]===filters.team);
+  const title=stillIn && (!finalists[side] || finalists[side]===filters.team);
+  const thirdPlace=stillIn && (!bronze[side] || bronze[side]===filters.team);
+  const route=projection(filters.team);
+  const line=(label,content,lit=false)=>'<div class="nl-node'+(lit?' highlight':'')+'"><div class="nl-caption">'+label+'</div>'+content+'</div>';
+  const dates=legs=>legs.map(f=>when(clock(f),{day:'numeric',month:'short'})).join(' · ');
+  const quarters=draw.map((legs,i)=>{
+    const rows=entrants[i].map(id=>{
+      const p=projection(id);
+      const value=settled(legs)?legs.reduce((s,f)=>s+(f.home_team_id===id?f.final_home_goals:f.final_away_goals),0):
+        p?pct(p.p_semi_final):'';
+      const hot=id===filters.team;
+      return '<button class="nl-entrant'+(hot?' selected':'')+'" data-trace="'+id+'" aria-pressed="'+hot+
+        '" aria-label="Highlight '+esc(nameOf(id))+(value!==''?', '+value:'')+'"><span>'+club(id)+'</span><b>'+(winners[i]===id?icon('right'):'')+value+'</b></button>';
+    }).join('');
+    return line(dates(legs)+(settled(legs)?' · Aggregate':''),rows,active(i));
+  }).join('');
+  const feeder=(id,desc,lit)=>'<div class="nl-feeder'+(lit?' selected':'')+'">'+(id?club(id):desc)+'</div>';
+  const semifinals=semis.map((ids,i)=>line('Semi-final '+(i?'B':'A'),ids.map((id,j)=>{
+    const k=2*i+j;
+    return feeder(id,'Winner · '+entrants[k].map(short).join(' / '),active(k) && stillIn);
+  }).join(''),side===i && stillIn)).join('');
+  const medal=(ids,third)=>line((third?icon('layers')+' Third place':icon('cup')+' Final'),
+    ids.map((id,i)=>feeder(id,(third?'Loser':'Winner')+' of semi-final '+(i?'B':'A'),
+      side===i && (third?thirdPlace:title))).join(''),third?(thirdPlace && !title):title);
+  const col=(title,body)=>'<div class="nl-round"><h3>'+title+'</h3><div>'+body+'</div></div>';
+  const ribbon=route?'<div class="nl-progression">'+teamLink(filters.team)+[
+    ['Semi-final','p_semi_final'],['Final','p_final'],['Champion','p_champion'],['Third-place match','p_third_place']
+  ].map(([label,key])=>'<span>'+label+'<b>'+pct(route[key])+'</b></span>').join('')+'</div>':'';
+  return '<div class="nl-guide">'+(projectionOK?'Percentages show the chance of advancing over both legs. ':'')+
+    'Select a team to trace its route. '+
+    '<a href="https://www.uefa.com/uefanationsleague/news/02ab-221d9e23448d-d862e943f6f2-1000/">UEFA draw</a></div>'+
+    ribbon+'<div class="scroll nl-draw" role="region" aria-label="Nations League title bracket" tabindex="0"><div class="nl-bracket">'+
+    col('Quarter-finals',quarters)+col('Semi-finals · 9–10 Jun',semifinals)+
+    col('Medal matches · 13 Jun',medal(finalists,false)+'<div class="nl-bronze">'+medal(bronze,true)+'</div>')+
+    '</div></div>';
+}
 function knockout() {
   const ties=new Map();
   for (const f of confirmed) {
@@ -270,11 +355,11 @@ function knockout() {
   const simulated=projectionOK?tree.filter(f=>f.stage_status==='projected' && clean(f.suppression_reason) &&
     (!filters.team || gamesOf(f,filters.team)) && Object.hasOwn(teams,f.home_team_id) && Object.hasOwn(teams,f.away_team_id)):[];
   const later=simulated.length?panel('cup','Projected pairings',action('predictions','Team chances'),
-    note('Each slot shows its most frequent simulated pairing. These examples are independent, so the same team may appear in conflicting slots. The draw and participants remain unconfirmed.')+
+    note('Each slot shows its most frequent simulated pairing. These examples are independent, so the same team may appear in conflicting slots. The teams shown are possible opponents.')+
     '<div class="paths">'+simulated.map(f=>'<article class="path"><span class="path-label">'+esc(stage(f))+' · Illustration</span><div class="pair">'+
       teamLink(f.home_team_id)+'<strong>vs</strong>'+teamLink(f.away_team_id)+'</div></article>').join('')+'</div>'):'';
-  return panel('tree','Knockout ties','<a class="action" href="../euro-qualifying/#paths">EURO draw paths '+icon('arrow')+'</a>',
-    tools(byTeam(teamIDs.filter(id=>confirmed.some(f=>gamesOf(f,id))))))+
+  return panel('tree','Knockout bracket','<a class="action" href="../euro-qualifying/#paths">EURO draw paths '+icon('arrow')+'</a>',
+    tools(byTeam(teamIDs.filter(id=>confirmed.some(f=>gamesOf(f,id)))))+titleTree(pairs))+
     (cards||empty('No official ties to show.'))+later;
 }
 function profile(id) {
@@ -354,6 +439,11 @@ function change(key,value) {
 }
 function click(button) {
   const d=button.dataset;
+  if ('trace' in d) {
+    change('team',filters.team===d.trace?'':d.trace);
+    app.querySelector('[data-trace="'+d.trace+'"]')?.focus({preventScroll:true});
+    return;
+  }
   if ('reset' in d) {filters={};paint();return;}
   if ('step' in d) {
     fixturePage+=Number(d.step);

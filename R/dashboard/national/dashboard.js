@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const app = byId('national-app');
 const payload = JSON.parse(byId('dashboard-data').textContent);
 const {metadata:m, sections} = payload;
-const {teams, license} = JSON.parse(byId('national-catalog').textContent);
+const {teams, license, semifinal_draw} = JSON.parse(byId('national-catalog').textContent);
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
