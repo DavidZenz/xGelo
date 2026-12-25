@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 20
 current_phase_name: ucl-rules-state-and-tournament-outcomes
 status: in_progress
-stopped_at: Verified the interactive CL dashboard for 36 clubs. Tournament replay and official draw conditioning remain open.
-last_updated: "2026-12-24T16:16:04Z"
-last_activity: 2026-12-24
-last_activity_desc: Published the CL dashboard redesign with unchanged forecast rows and verified 14 files on Pages.
+stopped_at: Verified all three interactive dashboards. CL tournament replay and official draw conditioning remain open.
+last_updated: "2026-12-25T18:20:42Z"
+last_activity: 2026-12-25
+last_activity_desc: Published the Nations League and EURO qualifying redesigns with unchanged forecast rows and verified 14 files on Pages.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,10 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus** — Phase 20 reproducibility evidence
 
 ## Current Position
+
+The [25 December dashboard release](operations/national-redesign-PLAN.md) extended the CL layout to both national competitions.
+The Nations League page shows 24 official knockout legs. EURO qualifying retains 192 fixtures with forecasts off.
+All three pages kept their data rows, models and publication checks.
 
 The [24 December dashboard release](operations/cl-redesign-PLAN.md) added interactive CL views to the existing renderer.
 It retained the 10,000 simulations, model and publication checks. The public bracket illustrates a possible draw.

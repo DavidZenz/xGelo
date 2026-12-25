@@ -19,3 +19,11 @@ For Nations League, the two legs of a tie have separate source IDs. The page gro
 - With Playwright installed, run `node tests/national_dashboard_browser.cjs` on the generated December schedule and post-group Nations League snapshot. The test accepts an alternate directory of rendered route folders. It checks all tabs at 320, 390, 768 and 1440 pixels, both sets of team profiles, forecast suppression, kickoff, stale handling, source values and static fallback. The existing `tools/euro-2028-fixture-preview/test_public.cjs` covers the original schedule contract.
 - After adding a header landmark and underlining inline links, axe-core 4.10.3 reported no violations on 15 desktop views in the WCAG A, AA and best-practice rules tested. The first private staging attempt was stopped before installation so the renderer changes could be checked from a fresh snapshot.
 - The same browser suite passed in Chromium, WebKit and Firefox. Set `DASHBOARD_BROWSER=webkit` or `DASHBOARD_BROWSER=firefox` to repeat the additional runs.
+
+## Release evidence
+
+Renderer commit `24987f7` was verified on 25 December 2026. Run `20261225T150531Z-92e83ab3` used `--restage-only --cl-forecasts=approved --skip-push` to install `phase21-297c01698f0f3606853d2c4c` after independent validation. All 14 installed file hashes matched the tested candidate.
+
+Compared with the morning batch `phase21-956fd306ef232c4085d495ec`, only batch and rendering timestamps changed in the national payloads. The CL match cutoff, corresponding provenance hash and timing metadata also advanced. Every data row in all three payloads stayed identical. Both 10,000-simulation runs kept the same identifiers and values. EURO retained the pinned schedule and zero simulations.
+
+Publisher run `20261225T171526Z-d0f5db1d` verified all 14 [published files](https://github.com/DavidZenz/xGelo/commit/07a91b0e7e01710c77c9a9ac10f364007d182f4e) over HTTPS at 18:20:42 UTC. The public directory URLs returned the tested HTML. The live browser checks covered the two Austria profiles, the quarter-final paths, the switcher across all three pages, all 24 forecast legs and the existing four-width EURO schedule suite.
