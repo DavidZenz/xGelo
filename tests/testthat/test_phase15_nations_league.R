@@ -155,7 +155,7 @@ phase15_test_run_entrypoint <- function(
     script_relative_path = "scripts/build_nations_league_outcomes.R") {
   script <- file.path(phase15_test_project_root, script_relative_path)
   output <- suppressWarnings(system2(
-    "Rscript",
+    file.path(R.home("bin"), "Rscript"),
     c("--vanilla", script, args),
     stdout = TRUE,
     stderr = TRUE
@@ -622,8 +622,8 @@ phase15_test_completed_stage_capture <- function(legacy = FALSE) {
     phase15_test_stage_row("league_a_final", "final", 1L, "source-final-1", "team-a-host", "team-a-1-4", "semi_final_1_winner", "semi_final_2_winner", 1L, 1L, 1L, 0L),
     phase15_test_stage_row("a_b_playoff", "play_off", 1L, "source-ab-1", "team-b-2-1", "team-a-2-1", "B-rank-21", "A-rank-9", 1L, 0L),
     phase15_test_stage_row("a_b_playoff", "play_off", 2L, "source-ab-2", "team-a-2-1", "team-b-2-1", "A-rank-9", "B-rank-21", 2L, 1L),
-    phase15_test_stage_row("b_c_playoff", "play_off", 1L, "source-bc-1", "team-c-2-1", "team-b-3-1", "C-rank-37", "B-rank-25", 0L, 0L, 0L, 0L, 4L, 3L),
-    phase15_test_stage_row("b_c_playoff", "play_off", 2L, "source-bc-2", "team-b-3-1", "team-c-2-1", "B-rank-25", "C-rank-37", 1L, 0L),
+    phase15_test_stage_row("b_c_playoff", "play_off", 1L, "source-bc-1", "team-c-2-1", "team-b-3-1", "C-rank-37", "B-rank-25", 1L, 0L),
+    phase15_test_stage_row("b_c_playoff", "play_off", 2L, "source-bc-2", "team-b-3-1", "team-c-2-1", "B-rank-25", "C-rank-37", 1L, 0L, 0L, 0L, 4L, 3L),
     phase15_test_stage_row("c_d_playoff", "play_off", 1L, "source-cd-1", "team-d-2-1", "team-c-3-1", "D-rank-51", "C-rank-45", 0L, 0L),
     phase15_test_stage_row("c_d_playoff", "play_off", 2L, "source-cd-2", "team-c-3-1", "team-d-2-1", "C-rank-45", "D-rank-51", 0L, 1L, 0L, 1L)
   )
@@ -1235,7 +1235,7 @@ test_that("completed result admission preserves canonical fixture identity", {
   )
 })
 
-test_that("downstream stage capture is separately admitted and the empty registry replays", {
+test_that("downstream stage capture is separately admitted and its draw matches both legs", {
   schema <- phase15_uefa_nl_stage_capture_schema()
   paths <- phase15_uefa_nl_stage_capture_paths(project_root = phase15_test_project_root)
   expected_paths <- c(
@@ -1258,20 +1258,31 @@ test_that("downstream stage capture is separately admitted and the empty registr
     )
   )
   expect_false("stage_capture" %in% phase13_source_required_resource_types())
-  empty <- phase15_uefa_nl_read_stage_capture(project_root = phase15_test_project_root)
-  expect_identical(empty$capture_status, "empty")
-  expect_identical(names(empty$stage_capture), schema)
-  expect_equal(nrow(empty$stage_capture), 0L)
-  expect_identical(empty$manifest$capture_status, "empty")
-  expect_identical(empty$registry$manifest_sha256, empty$manifest$manifest_sha256)
+  current <- phase15_uefa_nl_read_stage_capture(project_root = phase15_test_project_root)
+  expect_identical(current$capture_status, "accepted")
+  expect_identical(current$manifest$capture_status, "accepted")
+  expect_identical(current$registry$manifest_sha256, current$manifest$manifest_sha256)
+  expect_identical(names(current$stage_capture), c(schema, "semifinal_slot", "semifinal_draw_source_url"))
+  draw <- read.csv(file.path(phase15_test_project_root, "data/competition/rules/nl_2026_27_semifinal_draw.csv"))
+  qf <- subset(current$stage_capture, stage_id == "league_a_quarter_final")
+  expect_equal(nrow(qf), 8L)
+  for (leg in 1:2) {
+    matches <- qf[qf$leg_number == leg, ]
+    expect_setequal(matches$semifinal_slot, draw$semifinal_slot)
+    matches <- matches[match(draw$semifinal_slot, matches$semifinal_slot), ]
+    expect_identical(matches$home_team_id, if (leg == 1L) draw$home_team_id else draw$away_team_id)
+    expect_identical(matches$away_team_id, if (leg == 1L) draw$away_team_id else draw$home_team_id)
+    expect_identical(matches$semifinal_draw_source_url, draw$draw_source_url)
+    if (leg == 1L) expect_identical(matches$source_fixture_id, draw$first_leg_fixture_id)
+  }
 
-  tampered_registry <- empty$registry
+  tampered_registry <- current$registry
   tampered_registry$validation_status[[1L]] <- "tampered"
   tampered_registry$row_sha256 <- phase15_uefa_nl_capture_row_hash(tampered_registry)
   expect_error(
     phase15_uefa_nl_validate_stage_capture_registry_contract(
       tampered_registry,
-      empty$manifest,
+      current$manifest,
       paths = paths
     ),
     "validation_status"
@@ -2246,7 +2257,24 @@ test_that("Phase 15 outcome inventory and fixture pass-through stay outside Phas
     state$source
   )
   expect_equal(nrow(pass_through), nrow(state$canonical_matches))
-  expect_true(any(pass_through$forecast_status == "available"))
+  expect_true(all(state$source$results$match_status == "completed"))
+  expect_true(all(pass_through$forecast_status == "suppressed" & pass_through$suppression_reason == "status_ineligible"))
+  expect_true(all(is.na(pass_through[, c("p_home", "p_draw", "p_away", "expected_home_goals", "expected_away_goals")])))
+  expect_identical(unique(pass_through$competition_form_status), "available")
+  expect_identical(unique(pass_through$competition_form_window_type), "last_five")
+  expect_identical(unique(pass_through$all_international_form_status), "unavailable")
+
+  # Keep the pre-season pass-through case independent of today's finished groups.
+  open <- phase15_test_calibrated_forecast()
+  pass_through <- phase15_nl_build_fixture_forecast_form(
+    open$forecasts[c("fixture_id", "home_team_id", "away_team_id")],
+    open$forecast_status, open$forecasts, data.frame(), data.frame(), data.frame(),
+    open$score_distributions, as.list(open$forecasts[1L, ]))
+  expect_identical(pass_through$forecast_status, "available")
+  expect_identical(pass_through$primary_probability_view, "calibrated_1x2")
+  for (field in c("p_home", "p_draw", "p_away", "expected_home_goals", "expected_away_goals"))
+    expect_equal(as.numeric(pass_through[[field]]), open$forecasts[[field]])
+  expect_equal(sum(as.numeric(pass_through[1L, c("p_home", "p_draw", "p_away")])), 1)
   expect_true(all(pass_through$competition_form_status == "unavailable"))
   expect_true(all(pass_through$competition_form_window_type == "no_eligible_form_history"))
   expect_true(all(pass_through$all_international_form_status == "unavailable"))
@@ -2421,10 +2449,15 @@ test_that("Phase 15 production acceptance proves current truth, replay identity,
   )
 
   capture <- before$stage_capture
-  expect_identical(capture$capture_status, "empty")
-  expect_equal(nrow(capture$stage_capture), 0L)
-  expect_identical(names(capture$stage_capture), phase15_uefa_nl_stage_capture_schema())
-  expect_identical(as.character(capture$manifest$capture_status[[1L]]), "empty")
+  expect_identical(capture$capture_status, "accepted")
+  legs <- subset(capture$stage_capture, stage_id %in% c("league_a_quarter_final", "a_b_playoff", "b_c_playoff"))
+  expect_equal(nrow(legs), 24L)
+  expect_equal(unname(as.integer(table(legs$stage_id, legs$leg_number))), rep(4L, 6L))
+  expect_identical(anyDuplicated(legs$source_fixture_id), 0L)
+  expect_identical(names(capture$stage_capture), c(phase15_uefa_nl_stage_capture_schema(),
+    "semifinal_slot", "semifinal_draw_source_url"))
+  expect_identical(as.character(capture$manifest$capture_status[[1L]]), "accepted")
+  expect_equal(capture$manifest$capture_row_count, nrow(capture$stage_capture))
   expect_identical(
     as.character(capture$registry$manifest_sha256[[1L]]),
     as.character(capture$manifest$manifest_sha256[[1L]])
@@ -2617,7 +2650,10 @@ test_that("Phase 15 production acceptance proves current truth, replay identity,
   blank <- function(value) is.na(value) | !nzchar(trimws(as.character(value)))
   expect_true(all(stage_slots$stage_id %in% topology$stage_topology$stage_id))
   projected <- stage_slots[stage_slots$stage_status %in% c("projected", "unresolved", "suppressed"), , drop = FALSE]
-  expect_true(nrow(projected) > 0L)
+  confirmed <- stage_slots[stage_slots$stage_status %in% c("official", "completed"), , drop = FALSE]
+  expect_setequal(as.character(confirmed$source_fixture_id), as.character(capture$stage_capture$source_fixture_id))
+  expect_identical(anyDuplicated(confirmed$source_fixture_id), 0L)
+  expect_equal(nrow(confirmed) + nrow(projected), 28L)
   expect_true(all(blank(projected$source_fixture_id)))
   expect_true(all(blank(projected$source_artifact_id)))
   expect_true(all(stage_slots$stage_status %in% c("projected", "unresolved", "suppressed", "official", "completed")))
@@ -2642,17 +2678,14 @@ test_that("Phase 15 production acceptance proves current truth, replay identity,
   expect_true(all(completed_form$forecast_status == "suppressed"))
   expect_true(all(completed_form$suppression_reason == "status_ineligible"))
   expect_true(all(is.na(completed_form$p_home) & is.na(completed_form$p_draw) & is.na(completed_form$p_away)))
-  fixture_form <- all_fixture_form[!all_fixture_form$fixture_id %in% final_ids, , drop = FALSE]
-  expect_true(all(as.character(fixture_form$forecast_status) == "available"))
-  expect_identical(unique(as.character(fixture_form$primary_probability_view)), "calibrated_1x2")
-  expect_true(all(is.finite(as.numeric(fixture_form$p_home))))
-  expect_true(all(abs(rowSums(fixture_form[, c("p_home", "p_draw", "p_away")]) - 1) < 1e-12))
-  expect_true(all(is.finite(as.numeric(fixture_form$expected_home_goals))))
-  expect_true(all(is.finite(as.numeric(fixture_form$expected_away_goals))))
-  expect_identical(unique(as.character(fixture_form$competition_form_status)), "unavailable")
-  expect_identical(unique(as.character(fixture_form$competition_form_window_type)), "no_eligible_form_history")
+  expect_equal(nrow(completed_form), 156L)
+  fixture_form <- all_fixture_form
+  expect_true(all(is.na(fixture_form$expected_home_goals) & is.na(fixture_form$expected_away_goals)))
+  expect_identical(unique(as.character(fixture_form$competition_form_status)), "available")
+  expect_identical(unique(as.character(fixture_form$competition_form_window_type)), "last_five")
   expect_identical(unique(as.character(fixture_form$all_international_form_status)), "unavailable")
-  expect_identical(unique(as.character(fixture_form$all_international_form_window_type)), "no_eligible_form_history")
+  expect_identical(unique(as.character(fixture_form$all_international_form_window_type)),
+    "complete_current_international_history_not_accepted")
   expect_identical(unique(as.character(fixture_form$source_bundle_id)), source$source_bundle_id)
   expect_identical(unique(as.character(fixture_form$source_bundle_sha256)), source$source_bundle_sha256)
   expect_identical(unique(as.character(fixture_form$parent_state_manifest_sha256)), before$state_bundle$state_manifest_sha256)
