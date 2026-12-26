@@ -194,6 +194,48 @@ test_that("all three formats award each open place once and protect the host rou
   }
 })
 
+test_that("play-off paths use the correct hosts, aggregate both legs and keep scenarios separate", {
+  set.seed(16017L)
+  play <- euro_playoff_winners
+  environment(play) <- environment()
+  # Isolate tournament progression from score sampling.
+  euro_draw_scores <- function(row, grid, count) {
+    stopifnot(identical(row$score_distribution_id,grid$key))
+    cbind(home=rep(max(0,grid$margin),count),away=rep(max(0,-grid$margin),count))
+  }
+  ids <- paste0("team_",1:54)
+  entrants <- rbind(c(1:8,rep(NA_integer_,4)),9:20,c(21:28,rep(NA_integer_,4)),
+    c(2:1,4:3,6:5,8:7,rep(NA_integer_,4)))
+  host <- playoff <- matrix(FALSE,4,length(ids))
+  host[c(1,4),53:54] <- TRUE
+  host[2,54] <- TRUE
+  for (i in 1:4) playoff[i,na.omit(entrants[i,])] <- TRUE
+
+  # In each path the winner of the pot 1 vs pot 4 match hosts the final,
+  # even if the unseeded team won away. In two-leg ties both venues count.
+  margins <- c(
+    "1-7"=-1, "2-8"=1, "3-5"=1, "4-6"=-1, "7-3"=1, "2-6"=-1,
+    "9-18"=1, "10-19"=1, "11-20"=-1, "12-15"=1, "13-16"=-1, "14-17"=-1,
+    "9-12"=-1, "10-16"=1, "20-17"=1,
+    "21-25"=2, "22-26"=1, "23-27"=-1, "24-28"=0,
+    "25-21"=1, "26-22"=2, "27-23"=0, "28-24"=-1)
+  requested <- character()
+  deterministic <- function(pair) {
+    key <- paste(pair$home,pair$away,sep="-")
+    stopifnot(all(key %in% names(margins)))
+    requested <<- c(requested,key)
+    rows <- data.frame(score_distribution_id=key)
+    grids <- lapply(key,function(k) list(key=k,margin=margins[[k]]))
+    list(forecasts=rows,grids=setNames(grids,key))
+  }
+  won <- play(list(entrants=entrants,host=host,playoff=playoff),ids,deterministic)
+  expect_equal(sort(requested),sort(names(margins)))
+  expect_equal(which(won[1,]),c(6L,7L))
+  expect_equal(which(won[2,]),c(10L,12L,20L))
+  expect_equal(which(won[3,]),c(21L,24L,26L,27L))
+  expect_identical(won[1,],won[4,])
+})
+
 test_that("card data requires all pages, both periods and unambiguous per-person evidence", {
   row <- data.frame(uefa_source_fixture_id="2050944",home_uefa_source_team_id="1",away_uefa_source_team_id="2",
     evidence_completed_at_utc="2027-03-26T19:00:00Z",match_status="completed")
