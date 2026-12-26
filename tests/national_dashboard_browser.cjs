@@ -280,6 +280,32 @@ async function availability() {
   assert.equal(await legs.locator('.nl-progression').count(),0);
   assert.doesNotMatch(await legs.locator('.nl-bracket').innerText(),/%/);
   await legs.close();
+  // Completed quarter-finals feed the fixed draw in slot order even when
+  // the single-leg semi-final names the other side as host. A shootout
+  // loser takes the bronze route, never the projected modal pairing.
+  const medals=await open(0,390,d=>{
+    d.metadata.monte_carlo_precision.sufficient=false;
+    for (const f of d.tournament_tree.filter(r=>r.stage_id==='league_a_quarter_final'))
+      Object.assign(f,{stage_status:'completed',final_home_goals:f.leg_number===1?2:0,final_away_goals:0});
+    const semis=d.tournament_tree.filter(f=>f.stage_id==='league_a_semi_final');
+    const result={stage_status:'completed',source_artifact_id:'test-fixture',suppression_reason:null,
+      scheduled_at_utc:'2027-06-09T19:00:00Z',final_home_goals:1,final_away_goals:1};
+    Object.assign(semis[0],result,{home_team_id:'team_esp',away_team_id:'team_ned',source_fixture_id:991,
+      penalty_shootout_home_goals:4,penalty_shootout_away_goals:5});
+    Object.assign(semis[1],result,{home_team_id:'team_bel',away_team_id:'team_nor',source_fixture_id:992,
+      final_away_goals:2});
+    d.tournament_tree.reverse();
+  });
+  await go(medals,'knockout');
+  assert.deepEqual(await medals.locator('.nl-feeder').allTextContents(),[
+    'Netherlands','Spain','Belgium','Norway','Netherlands','Norway','Spain','Belgium'
+  ]);
+  for (const [id,caption] of [['team_esp','Third place'],['team_bel','Third place'],['team_ned','Final'],['team_nor','Final']]) {
+    await medals.locator('[data-trace='+id+']').click();
+    assert.equal(await medals.locator('.nl-node.highlight').count(),3);
+    assert.equal((await medals.locator('.nl-round:last-child .nl-node.highlight .nl-caption').textContent()).trim(),caption);
+  }
+  await medals.close();
   const fallback=await open(0,390,null,false);
   assert.equal(await fallback.locator('#groups .nl-group-card:visible').count(),14);
   await fallback.close();
