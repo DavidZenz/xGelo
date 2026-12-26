@@ -35,23 +35,23 @@ recreates the raw UEFA stage cache from the accepted feed.
 
 ```bash
 # Complete refresh and public deployment, with independent HTTP read-back.
-bash scripts/auto_update_competition_dashboards.sh
+bash scripts/auto_update_competition_dashboards.sh --cl-forecasts=approved
 
 # Complete local production refresh, with public push deferred for inspection.
-bash scripts/auto_update_competition_dashboards.sh --skip-push
+bash scripts/auto_update_competition_dashboards.sh --cl-forecasts=approved --skip-push
 
 # Retry the exact validated installed batch after a push/deployment failure.
 bash scripts/auto_update_competition_dashboards.sh --publish-only
 
 # Re-render accepted production outputs after a presentation correction.
-bash scripts/auto_update_competition_dashboards.sh --restage-only --skip-push
+bash scripts/auto_update_competition_dashboards.sh --cl-forecasts=approved --restage-only --skip-push
 
 # Score newly registered official knockout legs using the accepted draw and ratings.
 # Keep the accepted tournament simulation, and publish after normal validation.
-bash scripts/auto_update_competition_dashboards.sh --restage-only --refresh-leg-forecasts
+bash scripts/auto_update_competition_dashboards.sh --cl-forecasts=approved --restage-only --refresh-leg-forecasts
 
 # Resume a retained failed computation whose outcome-writing stage completed.
-bash scripts/auto_update_competition_dashboards.sh --resume-failed RUN_ID --skip-push
+bash scripts/auto_update_competition_dashboards.sh --cl-forecasts=approved --resume-failed RUN_ID --skip-push
 ```
 
 The default is 10,000 simulations, four workers and seed 15017. Use
@@ -98,7 +98,9 @@ national release and edition-local ratings at the capture cutoff. Each forecast
 covers 90 minutes and uses the stadium country when UEFA supplies it. Until
 then the model assumes the listed home side has home advantage. Return-leg
 forecasts exclude the first-leg aggregate. The tournament simulation determines
-progression across both legs.
+progression across both legs. The knockout tree follows the registered draw through
+both semi-finals, the final and third-place game. Selecting a country highlights
+its route. Promotion and relegation play-offs remain separate.
 
 The controller acquires sources and builds state, outcomes and all three
 routes inside a private workspace. Before installing, it checks exact public
@@ -130,12 +132,9 @@ CL match predictions default to disabled while the team-strength model has
 not passed calibration QA. `--cl-forecasts approved` still requires the real
 approved release and all forecast gates; the flag cannot grant authority.
 Tournament projections need their own connected model/rules/draw authority.
-The daily job reads the accepted EURO qualifying bundle. After the draw, the
-EURO acquisition and state/outcome entry points need a complete official
-group allocation and fixtures with confirmed identities and kickoffs. The
-dashboard compares the source hash with its outcomes and reflects the accepted
-lifecycle. If the advertised date has passed and that package is still pending,
-the public page displays “Awaiting official schedule”.
+The scheduled job requests the approved CL mode. Include
+`--cl-forecasts=approved` in manual full refreshes and restaging commands
+to retain the approved Champions League forecasts.
 
 The installed CL presentation adapter reads persisted tournament outputs through
 the fixed production reader and rechecks their genuine authority at publication.
@@ -157,6 +156,99 @@ evaluation/refit/release after the core code identity changes. The current
 repair and evidence are tracked in the non-WC operations ledger linked above.
 CL match and tournament forecasts stay disabled until their independent runtime,
 model-quality and tournament-readiness checks pass.
+
+## EURO qualifying
+
+A full refresh checks the [UEFA group matches](https://www.uefa.com/european-qualifiers/fixtures-results/)
+after rebuilding the Nations League projections. The accepted display preview
+stays separate from model inputs. Inspect the live source without changing
+accepted files, installation receipts or the public site.
+
+```bash
+Rscript --vanilla scripts/refresh_euro_qualifying.R --check-source
+Rscript --vanilla scripts/refresh_euro_qualifying.R --check-support
+```
+
+- The source check compares all 192 UEFA fixture IDs, competition, group,
+  matchday, team identities and group rosters against the pinned draw in
+  `data/competition/rules/euro_2028_match_ids.csv`. The draw fixes the slots.
+  UTC times, participating countries and results must come from UEFA.
+  A placeholder can resolve only to the correct winner or loser of its
+  registered two-legged Nations League quarter-final. All 54 teams,
+  12 groups and 192 confirmed UTC kickoffs are required.
+- The support diagnostic uses the current accepted Nations League ratings
+  and only identified, timed future matches. It reports fixtures whose
+  probability outside the approved 0–40 score grid exceeds `1e-10`. Ratings
+  will evolve. This check grants no authority. The release recomputes all
+  distributions using the exact accepted inputs, including any simulated
+  play-off pairing. A single unsupported distribution stops the candidate.
+- A full run records `euro_qualifying` in the controller's JSON receipt.
+  `pending` lists unresolved slots, UTC times or match statuses. `blocked`
+  gives the cause of an input, model or verification failure. Before first
+  activation, either outcome discards that private candidate, allowing the
+  other competitions to refresh with the existing fixtures-only EURO page.
+  A process timeout, invalid receipt or failed active refresh stops the batch.
+  Recovery and restaging never turn an incomplete candidate into a release.
+- The controller checks registered raw bytes, official completed scores and
+  full UEFA card timelines, including staff and second cautions. Raw event
+  pages stay in the ignored `data/competition/rule_inputs/uefa_euro_2028_qualifying/events/`
+  cache. Only their checksums contribute to forecast provenance. The existing
+  national Elo policy uses its pre-edition seed, accepted Nations League group
+  and two-leg results, and completed EURO qualifiers known at capture.
+  The Nations League finals at a host venue are excluded from home-and-away
+  rating updates. When UEFA supplies a stadium country it determines venue
+  for future forecasts. Otherwise the listed home team has home advantage.
+  Only completed results count for standings and discipline.
+- The approved calibrated 1X2 distribution selects a match outcome, then
+  the conditional score grid selects the score. The simulation derives
+  group places and the cross-group ranking, excluding matches against the
+  fifth team where required. It assigns 20 direct places, up to two host
+  places and the remaining places via play-offs, using the settled Nations
+  League interim ranking and the registered draw conditions. The simulation
+  uses uniform legal draw assignments and the existing fair tie resolution
+  when extra-time goals are unavailable. Hypothetical matches have no public
+  dates or fixtures. See UEFA [Article 16](https://documents.uefa.com/r/Regulations-of-the-UEFA-European-Football-Championship-2026-28/Article-16-Path-formation-play-offs-Online)
+  and [Article 17](https://documents.uefa.com/r/Regulations-of-the-UEFA-European-Football-Championship-2026-28/Article-17-Match-system-play-offs-Online).
+- A validated private candidate requires 10,000 simulations with seed
+  16017, equivalent reordered and repeated runs, two fresh-process replays,
+  identical read-backs of 11 state and nine outcome artifacts and a
+  consistent allocation of 24 places. All existing three-route checks and
+  independent publication checks still apply. The EURO job has a four-hour
+  processing limit for its five simulation runs. The active page hides odds
+  after the first unconfirmed result reaches kickoff or the 48-hour source
+  window expires. A completed game displays its result instead of odds.
+
+The [Phase 16 verification plan](../.planning/milestones/v3.0-phases/16-euro-qualifying-activation-and-play-off-rules/16-VERIFICATION.md)
+calls for inspection of the first real post-draw package. On the first
+successful trial the controller writes a private copy under
+`logs/competition-refresh/euro-review/<run-id>/` and records
+`euro_review.status = awaiting_review`. EURO stays on the schedule preview.
+Inspect the source manifest, group and fixture IDs, confirmed UTC kickoffs,
+results, host and Nations League ledger, policy identifiers, replay receipt
+and suppression reasons against UEFA. After that inspection, run a manual
+refresh with the reviewed run ID.
+
+```bash
+bash scripts/auto_update_competition_dashboards.sh --cl-forecasts=approved --euro-reviewed RUN_ID
+```
+
+This rechecks the full feed, ratings, model and replays. The first release
+must match the inspected fixtures, scores, policy, model and allocations.
+A changed package needs fresh inspection. Subsequent refreshes of an active
+edition continue through the ordinary publication checks.
+
+The offline first-activation rehearsal requires the pre-draw snapshot,
+eight upcoming Nations League quarter-final legs, the approved local release
+and current CL facts. It uses synthetic quarter-final scores, a fully timed
+test draw and less dispersed test seed ratings in a temporary directory.
+It runs the actual national forecast, replay, installation and publication
+validators with CL facts only inside that directory. Nothing is pushed.
+Allow time for several full simulations. Add `--browser` with Playwright
+available to exercise the active page before the directory is removed.
+
+```bash
+python3 -B tests/euro_forecast_rehearsal.py --run
+```
 
 ## Run records and monitoring
 

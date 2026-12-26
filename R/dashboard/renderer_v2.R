@@ -307,7 +307,7 @@ phase21_render_section_panel <- function(section, route) {
 # Share the CL stylesheet while keeping both national pages self-contained.
 # Only the presentation catalog is added here. The original dashboard-data
 # script remains the sole source of results, scheduled games and forecasts.
-phase21_national_interface <- function(competition) {
+phase21_national_interface <- function(competition, active = FALSE) {
   stopifnot(competition %in% c("nl", "euro"))
   root <- file.path(dirname(.cl_asset_dir), "national")
   read <- function(name) paste(readLines(file.path(root, name), encoding = "UTF-8", warn = FALSE), collapse = "\n")
@@ -336,10 +336,11 @@ phase21_national_interface <- function(competition) {
   theme <- gsub("cl-ready", "national-ready", read("../cl/dashboard.css"), fixed = TRUE)
   theme <- gsub("#cl-app", "#national-app", theme, fixed = TRUE)
   paste0('<div id="national-app" hidden></div><style>body.national-ready{--stadium:url("',
-    image(paste0(competition, ".webp"), "webp"), '")}', theme, '\n', read("dashboard.css"), '</style>',
+    image(paste0(competition, ".webp"), "webp"), '")}', theme, '\n', read("dashboard.css"),
+    if (competition == "euro" && active) read("euro_active.css") else "", '</style>',
     '<script type="application/json" id="national-catalog">',
     phase21_json_script_escape(jsonlite::toJSON(catalog, auto_unbox = TRUE)), '</script>',
-    '<script>(() => {\n"use strict";\n', read("dashboard.js"), '\n', read(paste0(competition, ".js")),
+    '<script>(() => {\n"use strict";\n', read("dashboard.js"), '\n', read(if (competition == "euro" && active) "euro_active.js" else paste0(competition, ".js")),
     '\nstart();\n})();</script>')
 }
 

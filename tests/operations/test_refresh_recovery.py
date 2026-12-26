@@ -44,6 +44,9 @@ class RetainedRecoveryTests(unittest.TestCase):
         for relative in ("R/runtime_marker.txt","scripts/runtime_marker.txt",".planning/mechanical.txt",
                          "outputs/releases/approved_release.csv","outputs/releases/club/marker.txt"):
             p=self.root/relative;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("original")
+        registry=self.root/"data/competition/registries/competition_editions.csv"
+        registry.parent.mkdir(exist_ok=True)
+        registry.write_text("edition_id,lifecycle_state\nuefa_euro_2028_qualifying,pre_draw\n")
         self.wc=self.root/"docs/wc2026/index.html";self.wc.parent.mkdir();self.wc.write_text("protected WC")
         self.config=Path(self.temp.name)/"fake-r-config.json"
         self.trace=Path(self.temp.name)/"fake-r-trace.jsonl"
@@ -66,6 +69,10 @@ elif script=="build_nations_league_outcomes.R":
     p=root/"outputs/competition/uefa_nations_league_2026_27/mechanical-outcomes.json";p.write_text(json.dumps(dict(simulation_count=10000,mechanical_only=True)))
 elif script=="build_nl_official_leg_forecasts.R":
     (root/"outputs/competition/uefa_nations_league_2026_27/mechanical-legs.json").write_text("[]")
+elif script=="refresh_euro_qualifying.R":
+    assert root.name=="euro-candidate" and not (root/"docs").exists()
+    (root/"euro-check.json").write_text(json.dumps(dict(edition_id="uefa_euro_2028_qualifying",
+        status="pending",source_ready=False,missing_utc=["2050960"],forecast_authority_granted=False)))
 elif script=="refresh_ucl_outcomes.R":
     if config.get("cl_runtime_failure"):raise SystemExit(42)
     if not config.get("cl_missing_report"):
@@ -292,6 +299,9 @@ else:raise SystemExit("Unexpected mechanical R dispatch: "+script)
         scripts=[row["script"] for row in self.calls()]
         self.assertEqual(scripts.count("refresh_ucl_outcomes.R"),1)
         self.assertLess(scripts.index("build_nations_league_outcomes.R"),scripts.index("refresh_ucl_outcomes.R"))
+        self.assertLess(scripts.index("build_nl_official_leg_forecasts.R"),scripts.index("refresh_euro_qualifying.R"))
+        self.assertLess(scripts.index("refresh_euro_qualifying.R"),scripts.index("refresh_ucl_outcomes.R"))
+        self.assertEqual(record["euro_qualifying"]["status"],"pending")
         self.assertLess(scripts.index("refresh_ucl_outcomes.R"),scripts.index("stage_non_wc_dashboards.R"))
         report=record["cl_outcome_build"]
         self.assertEqual(report["requested_simulations"],12000)

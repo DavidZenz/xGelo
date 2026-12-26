@@ -20,6 +20,12 @@ phase17_payload_euro <- function(bundle, batch_id = "phase17-fixture-batch-v1") 
   payload <- phase17_neutral_payload(bundle, phase17_section_ids(), batch_id = batch_id)
   if (!is.null(bundle$official_draw_date))
     payload$metadata$official_draw_date <- as.character(bundle$official_draw_date)
+  if (isTRUE(bundle$production_eligible) && identical(bundle$forecast_status, "available") &&
+      !identical(bundle$lifecycle_state, "pre_draw")) {
+    for (field in c("production_eligible","authority_mode","model_sha256","calibrator_sha256",
+        "forecast_input_sha256","forecast_input_provenance_sha256","forecast_input_state_sha256",
+        "outcomes_manifest_sha256")) payload$metadata[[field]] <- bundle[[field]]
+  }
   payload
 }
 

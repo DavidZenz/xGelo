@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import ctypes
 import datetime as dt
 import fcntl
@@ -43,6 +44,9 @@ PUBLIC_BASE_URL = "https://davidzenz.github.io/xGelo/competitions/"
 # A 10k CL build takes about 90 minutes before the two independent reads.
 # Reserve time for both reads without reducing simulation count or QA.
 CL_BUILD_TIMEOUT = 4 * 3600
+# Allow a full EURO build, its reordered and repeated simulations and both
+# clean-process replays to finish even when the host is busy.
+EURO_BUILD_TIMEOUT = 4 * 3600
 
 
 def public_paths():
@@ -300,6 +304,174 @@ def copy_workspace(root, destination):
         shutil.copy2(root/baseline, destination/baseline)
 
 
+EURO_ID = ROUTES["euro-qualifying"]
+EURO_OUTPUT = Path("outputs/competition") / EURO_ID
+
+
+def euro_lifecycle(root):
+    with (root/"data/competition/registries/competition_editions.csv").open(newline="") as handle:
+        states = [row["lifecycle_state"] for row in csv.DictReader(handle) if row["edition_id"] == EURO_ID]
+    if len(states) != 1 or states[0] not in ("pre_draw", "scheduled", "in_progress", "complete"):
+        raise RefreshError("EURO lifecycle is missing or ambiguous")
+    return states[0]
+
+
+def validate_euro_trial(trial, report):
+    # This receipt can only identify a candidate. The existing independent
+    # production provider and public byte checks still have to pass.
+    if (report.get("source_ready") is not True or report.get("groups") != 12 or
+            report.get("registered_teams") != 54 or report.get("fixtures") != 192 or
+            report.get("confirmed_utc") != 192 or report.get("conditional_fixtures") != 0 or
+            any(report.get(k, True) for k in ("missing_utc", "pending_slots", "unresolved_status")) or
+            report.get("simulations") != 10000 or report.get("replay_verified") is not True or
+            euro_lifecycle(trial) == "pre_draw"):
+        raise RefreshError("EURO candidate is incomplete")
+    for folder, name, size in (("audit", "state", 11), ("outcomes", "outcomes", 9)):
+        key = name+"_manifest_sha256"
+        receipt = report.get(key)
+        path = trial/EURO_OUTPUT/folder/(name+"_manifest.csv")
+        if not isinstance(receipt, str) or not re.fullmatch("[0-9a-f]{64}", receipt) or path.is_symlink():
+            raise RefreshError("Missing EURO "+name+" manifest")
+        with path.open(newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        if (len(rows) != size or any(row["manifest_sha256"] != receipt or row["edition_id"] != EURO_ID or
+                row["validation_status"] != "valid" for row in rows)):
+            raise RefreshError("Unverified EURO "+name+" receipt")
+
+
+def euro_first_review(run, trial, report, reviewed_run=None):
+    """Preserve Phase 16's one-time inspection without exposing the private candidate.
+
+    Compare stable football facts and policy rather than capture timestamps. The
+    current run still needs its own validated state, replay and publication QA.
+    """
+    sources = Path("data/competition/accepted")/EURO_ID
+    outcome = EURO_OUTPUT/"outcomes"
+    paths = (sources, outcome, EURO_OUTPUT/"audit/state_manifest.csv",
+             EURO_OUTPUT/"verification/qualification.json", Path("data/competition/rules/euro_2028_match_ids.csv"),
+             Path("data/competition/registries/team_identity.csv"),
+             Path("outputs/competition/uefa_nations_league_2026_27/outcomes/projected_rankings.csv"))
+    files = file_inventory(trial, paths)
+    expected = (sources/"source_bundle_manifest.csv", sources/"groups.csv", sources/"fixtures.csv",
+                sources/"results.csv", outcome/"simulation_metadata.csv", outcome/"qualification_ledger.csv",
+                outcome/"team_path_probabilities.csv", outcome/"outcomes_manifest.csv", outcome/"fixture_forecast_form.csv",
+                EURO_OUTPUT/"audit/state_manifest.csv", EURO_OUTPUT/"verification/qualification.json")
+    if any(str(p) not in files or (trial/p).is_symlink() for p in expected):
+        raise RefreshError("Incomplete EURO review package")
+    # Each first activation is reviewed against the same team, draw, kickoff,
+    # score, host/NL allocation and model evidence even on the next retrieval.
+    def rows(path, fields):
+        with (trial/path).open(newline="") as stream:
+            return sorted([[r[field] for field in fields.split()] for r in csv.DictReader(stream)])
+    evidence = dict(
+        groups=rows(sources/"groups.csv", "source_group_id display_name"),
+        fixtures=rows(sources/"fixtures.csv", "uefa_source_fixture_id source_group_id home_team_id away_team_id "
+                      "confirmed_kickoff_at_utc source_status"),
+        results=rows(sources/"results.csv", "uefa_source_fixture_id final_home_goals final_away_goals evidence_completed_at_utc"),
+        release=rows(outcome/"simulation_metadata.csv", "model_release_id release_manifest_sha256 ruleset_sha256 "
+                     "draw_policy_sha256 simulation_count simulation_seed"),
+        matches=rows(outcome/"fixture_forecast_form.csv", "fixture_id forecast_status suppression_reason "
+                     "model_sha256 p_home p_draw p_away"),
+        allocation=rows(outcome/"qualification_ledger.csv", "team_id place_type qualification_status "
+                        "qualification_eligibility_status probability reason"))
+    key = hashlib.sha256(json.dumps(evidence, separators=(",", ":")).encode()).hexdigest()
+    if (len(evidence["fixtures"]) != 192 or len(evidence["matches"]) != 192 or len(evidence["results"]) != 192 or
+            len(evidence["allocation"]) != 378 or len(evidence["groups"]) != 12 or len(evidence["release"]) != 1):
+        raise RefreshError("Incomplete EURO review evidence")
+    if reviewed_run:
+        if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", reviewed_run):
+            raise RefreshError("Invalid EURO review run ID")
+        prior = read_json(run.base/"runs"/(reviewed_run+".json"))
+        package = run.base/"euro-review"/reviewed_run
+        decision = prior.get("euro_review", {})
+        if (prior.get("run_id") != reviewed_run or decision.get("status") != "awaiting_review" or
+                decision.get("evidence_sha256") != key or package.is_symlink() or
+                read_json(package/"capture.json") != prior.get("euro_qualifying") or
+                not decision.get("inventory") or decision["inventory"] != file_inventory(package, paths) or
+                any((package/p).is_symlink() for p in decision["inventory"])):
+            raise RefreshError("EURO evidence differs from the inspected package. Run a fresh check for review")
+        run.record["euro_review"] = dict(status="reviewed", reviewed_run=reviewed_run, evidence_sha256=key)
+        run.save()
+        return True
+    package = run.base/"euro-review"/run.id
+    package.mkdir(mode=0o700, parents=True)
+    copy = snapshot_copy_function()
+    for item in files:
+        (package/item).parent.mkdir(parents=True, exist_ok=True)
+        copy(trial/item, package/item)
+    if file_inventory(package, paths) != files:
+        raise RefreshError("Private EURO review files changed while being copied")
+    atomic_json(package/"capture.json", report)
+    run.record["euro_review"] = dict(status="awaiting_review", path=str(package.relative_to(run.root)),
+                                    evidence_sha256=key, inventory=files)
+    run.save()
+    print("EURO first release is awaiting inspection in "+str(package), flush=True)
+    return False
+
+
+def refresh_euro_candidate(run, workspace, executable, stage_env, reviewed_run=None):
+    """Keep the first EURO transition private until source, state and replay all agree."""
+    run.record["euro_trial_started"] = True
+    run.save()
+    prior = euro_lifecycle(workspace)
+    copy = snapshot_copy_function()
+    changed = (Path("data/competition"), EURO_OUTPUT)
+    with tempfile.TemporaryDirectory(prefix="qualification-", dir=workspace.parent) as temp:
+        trial = Path(temp).resolve()/"euro-candidate"
+        for relative in (*changed, "R", "scripts", "outputs/releases",
+                         "outputs/competition/uefa_nations_league_2026_27"):
+            shutil.copytree(workspace/relative, trial/relative, copy_function=copy,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.lock", "checkpoints"))
+        for relative in ("DESCRIPTION", "renv.lock", ".planning/PROJECT.md", "data/processed/elo_ratings.csv",
+                         "outputs/benchmarks/rolling_tournaments/phase09-baselines-frozen/manifests/model_manifests.csv"):
+            if (workspace/relative).is_file():
+                (trial/relative).parent.mkdir(parents=True, exist_ok=True)
+                copy(workspace/relative, trial/relative)
+        env = dict(stage_env, GIT_WORK_TREE=str(trial), XGELO_EURO_CANDIDATE=str(trial))
+        failure = None
+        try:
+            run.command("euro_qualifying", [executable, "--vanilla", "scripts/refresh_euro_qualifying.R",
+                        "--candidate"], cwd=trial, env=env, timeout=EURO_BUILD_TIMEOUT)
+        except RefreshError as error:
+            stages = run.record["stages"]
+            if not stages or stages[-1].get("phase") != "euro_qualifying" or stages[-1].get("exit_code") != 1:
+                raise
+            failure = error
+        path = trial/"euro-check.json"
+        report = read_json(path) if path.is_file() and not path.is_symlink() else {}
+        status = report.get("status")
+        if (report.get("edition_id") != EURO_ID or report.get("forecast_authority_granted") is not False or
+                status not in ("pending", "blocked", "validated") or (status == "blocked") != bool(failure)):
+            raise RefreshError("Invalid EURO refresh receipt") from failure
+        run.record["euro_qualifying"] = report
+        run.save()
+        if status != "validated":
+            if prior != "pre_draw":
+                raise RefreshError("Active EURO release could not be refreshed") from failure
+            if (status == "pending" and (report.get("source_ready") is not False or
+                    not any(report.get(k) for k in ("missing_utc", "pending_slots", "unresolved_status")))):
+                raise RefreshError("EURO pending receipt lacks the blocking evidence")
+            # No source or forecast from this trial reaches the refresh workspace.
+            # The existing pre-draw route is independently checked downstream.
+        else:
+            validate_euro_trial(trial, report)
+            if prior == "pre_draw" and not euro_first_review(run, trial, report, reviewed_run):
+                run.record["euro_trial_finished"] = True
+                run.save()
+                return
+            installed = []
+            try:
+                for relative in changed:
+                    exchange_directories(trial/relative, workspace/relative)
+                    installed.append(relative)
+            except BaseException:
+                for relative in reversed(installed):
+                    exchange_directories(trial/relative, workspace/relative)
+                raise
+        run.record["euro_trial_finished"] = True
+        run.save()
+
+
 def approved_release_inventory(root, include_club=False):
     inventory = file_inventory(root, [Path("outputs/releases"),
         Path("outputs/benchmarks/rolling_tournaments/phase09-baselines-frozen/manifests/model_manifests.csv")])
@@ -360,6 +532,8 @@ def resolve_failed_workspace(root, run_id, before, releases):
         raise RefreshError("Retained workspace path/ownership is invalid; no recovery attempted")
     if record.get("managed_inputs_before") != before or record.get("approved_releases_before") != releases:
         raise RefreshError("Accepted inputs or approved releases changed after that failed run; recovery would overwrite newer state")
+    if record.get("euro_trial_started") and not record.get("euro_trial_finished"):
+        raise RefreshError("EURO candidate did not finish, recovery cannot skip validation")
     if record.get("cl_outcome_construction_requested"):
         report = record.get("cl_outcome_build", {})
         report_path = workspace/"outputs/competition/ucl_2026_27/refresh_build_status.json"
@@ -655,6 +829,95 @@ def validate_nl_leg_forecasts(payload, now):
     return {"available_knockout_leg_forecasts": available}
 
 
+def validate_euro_public(payload, now):
+    """Check the active branch again after JSON serialization and before pushing."""
+    meta, sections = payload["metadata"], payload["sections"]
+    def require(ok):
+        if not ok:
+            raise RefreshError("EURO forecasts require complete verified predictions and current official fixtures")
+
+    def index(section, field, size):
+        data = sections.get(section, {})
+        rows = data.get("rows")
+        require(data.get("status") == "available" and isinstance(rows, list) and len(rows) == size)
+        require(all(isinstance(row, dict) and row.get(field) for row in rows))
+        keyed = {row[field]: row for row in rows}
+        require(len(keyed) == size)
+        return keyed
+
+    def probability(value):
+        try:
+            require(type(value) in (str, int, float) and 0 <= float(value) <= 1)
+        except (ValueError, OverflowError) as error:
+            raise RefreshError("EURO probability is malformed") from error
+        return float(value)
+
+    require(payload.get("edition_id") == EURO_ID and "schedule_preview" not in payload and
+            meta.get("source_status") == "accepted" and meta.get("production_eligible") is True and
+            meta.get("forecast_status") == "available" and meta.get("freshness_status") == "fresh" and
+            meta.get("lifecycle_state") in ("scheduled", "in_progress", "complete") and
+            meta.get("simulation_count") == 10000 and meta.get("simulation_seed") == 16017)
+    for k in ("source_bundle_sha256", "release_manifest_sha256", "model_sha256", "calibrator_sha256",
+              "outcomes_manifest_sha256", "forecast_input_sha256", "forecast_input_provenance_sha256",
+              "forecast_input_state_sha256"):
+        require(re.fullmatch(r"[a-f0-9]{64}", str(meta.get(k, ""))))
+    groups = index("structure", "group_id", 12)
+    standings = index("standings", "team_id", 54)
+    fixtures = index("fixtures", "fixture_id", 192)
+    results = index("results", "fixture_id", 192)
+    predictions = index("match_forecasts", "fixture_id", 192)
+    require(set(results) == set(fixtures) == set(predictions))
+    upcoming = 0
+    for fixture_id, match in fixtures.items():
+        prediction = predictions[fixture_id]
+        result = results[fixture_id]
+        at = match.get("confirmed_kickoff_at_utc")
+        require(match.get("kickoff_confirmed") is True and at == match.get("scheduled_at_utc") and
+                isinstance(at, str) and at.endswith("Z") and match.get("matchday") in range(1,11) and
+                str(match.get("group_id")) in {str(g) for g in groups} and
+                prediction.get("parent_state_manifest_sha256") == meta["forecast_input_state_sha256"])
+        for side in ("home_team_id", "away_team_id"):
+            require(match.get(side) in standings and result.get(side) == match[side] and
+                    str(standings[match[side]]["group_id"]) == str(match["group_id"]))
+        odds = [prediction.get(key) for key in ("p_home", "p_draw", "p_away")]
+        if match.get("source_status") == "UPCOMING":
+            require(dt.datetime.fromisoformat(at.replace("Z", "+00:00")) > now and
+                    prediction.get("forecast_status") == "available" and
+                    prediction.get("model_release_id") == meta.get("model_release_id") and
+                    prediction.get("model_sha256") == meta.get("model_sha256") and
+                    prediction.get("primary_probability_view") == "calibrated_1x2" and
+                    result.get("match_status") == "scheduled" and
+                    abs(sum(map(probability, odds))-1) <= 1e-10)
+            upcoming += 1
+        else:
+            require(match.get("source_status") == "FINISHED" and result.get("match_status") == "completed" and
+                    prediction.get("forecast_status") == "unavailable" and
+                    prediction.get("suppression_reason") == "status_ineligible" and
+                    all(value in (None, "") for value in odds))
+    routes = sections.get("progression_probabilities", {})
+    paths = routes.get("rows")
+    require(routes.get("status") == "available" and isinstance(paths, list) and len(paths) == 324)
+    require(all(row.get("status") == "available" and row.get("state_manifest_sha256") == meta["forecast_input_state_sha256"]
+                and row.get("projection_run_id") == meta.get("projection_run_id") for row in paths))
+    by_team = {}
+    for key in ("qualified", "direct", "host_reserved", "playoff", "playoff_winner", "via_nl"):
+        by_team[key] = {row["team_id"]: probability(row.get("probability")) for row in paths if row.get("path_id") == key}
+        require(set(by_team[key]) == set(standings))
+    require(abs(sum(by_team["qualified"].values())-24) <= 1e-10 and
+            abs(sum(by_team["direct"].values())-20) <= 1e-10)
+    for team in standings:
+        require(abs(by_team["qualified"][team] - sum(by_team[k][team] for k in
+                ("direct", "host_reserved", "playoff_winner"))) <= 1e-10 and
+                by_team["via_nl"][team] <= by_team["playoff"][team] and
+                by_team["playoff_winner"][team] <= by_team["playoff"][team])
+    ranks = sections.get("projected_outcomes", {})
+    require(ranks.get("status") == "available" and len(ranks.get("rows", [])) == 246)
+    for team in standings:
+        require(abs(sum(probability(row.get("probability")) for row in ranks["rows"]
+                        if row.get("team_id") == team)-1) <= 1e-10)
+    return {"available_matches": upcoming, "qualification_teams": len(standings)}
+
+
 def validate_payloads(public, now=None):
     validate_public_bytes(public)
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -667,7 +930,7 @@ def validate_payloads(public, now=None):
         dates[route] = {key: meta.get(key) for key in
             ("last_refresh_at_utc", "source_as_of_utc", "accepted_data_cutoff_utc", "generated_at_utc",
              "forecast_status", "forecast_reason_code", "model_release_id", "simulation_count")}
-        if route != "euro-qualifying":
+        if route != "euro-qualifying" or meta.get("lifecycle_state") != "pre_draw":
             instant = meta.get("last_refresh_at_utc") or meta.get("accepted_data_cutoff_utc")
             if not instant:
                 raise RefreshError(f"{route} has no source check timestamp")
@@ -690,11 +953,15 @@ def validate_payloads(public, now=None):
             dates[route].update(validate_nl_forecast_inputs(p, now))
             dates[route].update(validate_nl_leg_forecasts(p, now))
         if route == "euro-qualifying" and meta.get("lifecycle_state") == "pre_draw":
-            if any(sections.get(s, {}).get("rows") for s in ("fixtures", "match_forecasts", "projected_outcomes")):
+            if (meta.get("forecast_status") != "pre_draw" or meta.get("simulation_count") not in (0, None) or
+                    meta.get("production_eligible") is True or
+                    any(sections.get(s, {}).get("rows") for s in ("fixtures", "match_forecasts",
+                        "projected_outcomes", "progression_probabilities"))):
                 raise RefreshError("EURO pre-draw route contains invented fixtures or forecasts")
         elif route == "euro-qualifying":
             if not sections.get("structure", {}).get("rows") or not sections.get("fixtures", {}).get("rows"):
                 raise RefreshError("EURO activation requires accepted official structure and fixtures")
+            dates[route].update(validate_euro_public(p, now))
         if route != "euro-qualifying" and meta.get("source_status") != "accepted":
             raise RefreshError("Public quantitative route has no accepted source: "+route)
         if route == "champions-league":
@@ -1015,6 +1282,8 @@ def refresh(args, root=ROOT):
                 if not args.restage_only or args.refresh_leg_forecasts:
                     run.command("nations_league_leg_forecasts", [executable, "--vanilla",
                         "scripts/build_nl_official_leg_forecasts.R"], cwd=workspace, env=stage_env)
+                if not (args.restage_only or resume):
+                    refresh_euro_candidate(run, workspace, executable, stage_env, args.euro_reviewed)
                 if args.cl_forecasts == "approved" and not (args.restage_only or resume):
                     run.record["cl_outcome_construction_requested"] = True
                     run.save()
@@ -1070,11 +1339,16 @@ def parse_args(arguments=None):
     parser.add_argument("--refresh-leg-forecasts", action="store_true",
                         help="Regenerate the official knockout match forecasts while reusing accepted tournament outcomes")
     parser.add_argument("--resume-failed", metavar="RUN_ID")
+    parser.add_argument("--euro-reviewed", metavar="RUN_ID",
+                        help="After inspecting the first complete official EURO bundle, revalidate those facts")
     parser.add_argument("--simulations", type=int, default=int(os.environ.get("XGELO_NL_SIMULATIONS", "10000")))
     parser.add_argument("--workers", type=int, default=int(os.environ.get("XGELO_NL_WORKERS", "4")))
     parser.add_argument("--cl-forecasts", choices=("disabled", "approved"), default="disabled")
     parser.add_argument("--cl-simulations", type=int, default=int(os.environ.get("XGELO_CL_SIMULATIONS", "10000")))
     args = parser.parse_args(arguments)
+    if args.euro_reviewed and (args.scheduled or args.dry_run or args.resume_failed or args.publish_only or
+                               args.restage_only or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", args.euro_reviewed)):
+        parser.error("--euro-reviewed requires an inspected run ID and a manual full refresh")
     if args.refresh_leg_forecasts and not args.restage_only:
         parser.error("--refresh-leg-forecasts requires --restage-only")
     if args.simulations < 9600 or args.workers < 1:

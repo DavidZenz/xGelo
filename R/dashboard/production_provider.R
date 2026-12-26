@@ -127,6 +127,7 @@ phase17_provider_source_bundle <- function(project_root, edition_id, registry) {
         !identical(as.character(bundle$bundle_id), as.character(edition$source_bundle_id))) {
       stop("EURO dashboard requires one registered source bundle and one accepted status row", call. = FALSE)
     }
+    tables$groups <- euro_activation_groups(tables$groups)
     candidate <- list(edition_id = edition_id, source_bundle = bundle,
       source_bundle_id = as.character(bundle$bundle_id), ruleset_version = as.character(edition$ruleset_version),
       resources = tables, teams = registry$team_identity, source_artifacts = artifacts,
@@ -244,14 +245,53 @@ phase17_provider_nl_current_standings <- function(project_root, source, state) {
   do.call(rbind, frames)
 }
 
+phase17_provider_verify_euro <- function(root, source, outcomes, metadata, now_utc) {
+  api <- new.env(parent = environment(phase17_provider_verify_euro))
+  sys.source(file.path(root, "scripts/build_euro_qualifying_outcomes.R"), envir = api)
+  api$phase16_euro_cli_ensure_simulation()
+  as_of <- metadata$source_retrieved_at_utc
+  age <- as.numeric(difftime(nl_elo_time(now_utc), nl_elo_time(as_of), units = "secs"))
+  if (!is.finite(age) || age < -300 || age > 48 * 3600 ||
+      !identical(metadata$forecast_status, "active") ||
+      !metadata$lifecycle_state %in% c("scheduled","in_progress","complete"))
+    stop("EURO source or projection is not ready", call. = FALSE)
+  api$euro_check_raw(root, source)
+  verified <- api$euro_verified_state(root, as_of)
+  api$euro_check_projection(outcomes, verified, api$uefa_euro_read_registered_nl_handoff(root), as_of, 10000L)
+  api$euro_verify_receipt(api, outcomes, verified, root)
+  inventory <- api$euro_draw_inventory(root)
+  fixtures <- source$tables$fixtures
+  fixtures$matchday <- as.integer(inventory$matchday[match(fixtures$uefa_source_fixture_id, inventory$fixture)])
+  future <- fixtures$source_status == "UPCOMING"
+  if (anyNA(fixtures$matchday) || any(nl_elo_time(fixtures$confirmed_kickoff_at_utc[future]) <= nl_elo_time(now_utc)))
+    stop("EURO matchday missing or forecast has expired", call. = FALSE)
+  metadata$production_eligible <- TRUE
+  metadata$forecast_status <- "available"
+  metadata$authority_mode <- "accepted"
+  metadata$model_sha256 <- verified$state_manifest$model_sha256[1L]
+  metadata$calibrator_sha256 <- verified$state_manifest$calibrator_sha256[1L]
+  metadata$forecast_input_sha256 <- verified$state_manifest$elo_input_sha256[1L]
+  metadata$forecast_input_provenance_sha256 <- verified$state_manifest$elo_input_provenance_sha256[1L]
+  metadata$forecast_input_state_sha256 <- verified$state_manifest_sha256
+  metadata$outcomes_manifest_sha256 <- outcomes$manifest_sha256
+  list(metadata = metadata, fixtures = fixtures, state = verified$state_artifacts)
+}
+
 phase17_provider_bundle <- function(project_root, edition_id, source, state, outcomes, registry,
     now_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
   source_tables <- source$tables
   state_tables <- state$artifacts
   outcome_tables <- outcomes$artifacts
   metadata <- phase17_provider_metadata(source, state, outcomes, registry, edition_id)
-  if (edition_id == "uefa_euro_2028_qualifying")
+  if (edition_id == "uefa_euro_2028_qualifying") {
     metadata$official_draw_date <- registry$editions$official_draw_date[registry$editions$edition_id == edition_id]
+    if (!identical(metadata$lifecycle_state, "pre_draw")) {
+      checked <- phase17_provider_verify_euro(project_root, source, outcomes, metadata, now_utc)
+      source_tables$fixtures <- checked$fixtures
+      state_tables <- checked$state
+      metadata <- checked$metadata
+    }
+  }
   local_evidence <- NULL
   stage_forecasts <- NULL
   if (identical(edition_id, "uefa_nations_league_2026_27")) {
@@ -278,9 +318,8 @@ phase17_provider_bundle <- function(project_root, edition_id, source, state, out
     form = phase17_provider_alias_rows(if (nrow(state_tables[["state/competition_form.csv"]])) state_tables[["state/competition_form.csv"]] else outcome_tables[["outcomes/fixture_forecast_form.csv"]], edition_id),
     forecasts = phase17_provider_alias_rows(outcome_tables[["outcomes/fixture_forecast_form.csv"]], edition_id),
     projected_outcomes = phase17_provider_alias_rows(outcome_tables[["outcomes/projected_standings.csv"]], edition_id),
-    # These accepted outcome artifacts power the Nations League-specific
-    # outlook and tournament-tree views.  They remain outside the stable
-    # eight-section Phase 17 contract so EURO consumers are unchanged.
+    # Additional outlook tables are exposed by each competition adapter
+    # outside the original eight-section contract.
     progression_probabilities = phase17_provider_alias_rows(outcome_tables[["outcomes/team_path_probabilities.csv"]], edition_id),
     euro_priority_queue = if (edition_id == "uefa_nations_league_2026_27") phase17_provider_alias_rows(outcome_tables[["outcomes/euro_priority_queue.csv"]], edition_id) else data.frame(),
     tournament_tree = phase17_provider_tree_rows(outcome_tables[["outcomes/stage_slots.csv"]], edition_id),
@@ -306,7 +345,7 @@ phase17_load_accepted_production_bundles <- function(project_root = phase17_cli_
       state_root <- file.path(project_root, "outputs/competition/uefa_euro_2028_qualifying/state")
       paths <- list.files(state_root, full.names = TRUE)
       setNames(lapply(paths, phase17_provider_read_csv), file.path("state", basename(paths)))
-    }), euro_outcomes, registry)
+    }), euro_outcomes, registry, now_utc)
   )
   attr(bundles, "phase17_production_context") <- list(root = project_root, registry = registry,
                                                        nl_source = nl_source, euro_source = euro_source,
