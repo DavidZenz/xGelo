@@ -1324,7 +1324,8 @@ phase14_state_bundle_euro_activation_gate <- function(
 
 phase14_state_bundle_expected_completed_suppression <- function(status, fixtures, results, edition_id, source_manifest = NULL) {
   expected <- rep(FALSE, nrow(status))
-  if (!identical(as.character(edition_id), "uefa_nations_league_2026_27") || !is.data.frame(results) || !nrow(results) ||
+  if (!(identical(as.character(edition_id), "uefa_nations_league_2026_27") ||
+        phase14_state_bundle_is_euro_edition(edition_id)) || !is.data.frame(results) || !nrow(results) ||
       !is.data.frame(source_manifest) || !"retrieved_at_utc" %in% names(source_manifest)) return(expected)
   fields <- c("fixture_id", "match_status", "counts_for_standings", "final_home_goals", "final_away_goals", "evidence_completed_at_utc")
   if (!all(fields %in% names(results))) return(expected)
@@ -1794,6 +1795,9 @@ phase14_state_bundle_manifest_rows <- function(
   output <- do.call(rbind, rows)
   output$row_count <- as.integer(output$row_count)
   output$national_team_xg_sample_count <- as.integer(output$national_team_xg_sample_count)
+  if (phase14_state_bundle_is_euro_edition(candidate$edition_id) && is.list(candidate$euro_forecast_inputs$hashes)) {
+    for (field in names(candidate$euro_forecast_inputs$hashes)) output[[field]] <- candidate$euro_forecast_inputs$hashes[[field]]
+  }
   if (is.list(candidate$nl_forecast_inputs$hashes)) {
     for (field in names(candidate$nl_forecast_inputs$hashes)) output[[field]] <- candidate$nl_forecast_inputs$hashes[[field]]
   }

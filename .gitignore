@@ -5,6 +5,8 @@ data/cache/
 data/raw/transfermarkt/*.duckdb
 data/raw/transfermarkt/*.duckdb.wal
 data/competition/local_raw/
+/data/competition/rule_inputs/uefa_euro_2028_qualifying/events/
+/outputs/competition/uefa_euro_2028_qualifying/verification/
 data/club/local_raw/
 data/club/history_audits/native/
 outputs/club_model/production/checkpoints/

@@ -444,7 +444,7 @@ phase13_build_euro_activation_candidate <- function(
     manifest = snapshot$manifest,
     resources = list(
       fixtures = snapshot$fixtures,
-      groups = snapshot$groups,
+      groups = euro_activation_groups(snapshot$groups),
       standings = snapshot$standings,
       results = snapshot$results,
       status = snapshot$status

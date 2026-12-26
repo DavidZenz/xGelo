@@ -64,6 +64,7 @@ phase16_euro_cli_source_if_missing <- function(relative_path, symbols = characte
       symbols,
       "phase14_build_competition_state_script_environment",
       "phase14_build_competition_state_batch",
+      "phase14_build_fixture_forecasts", "phase14_state_bundle_expected_completed_suppression",
       "phase14_validate_competition_state_bundle"
     ))
     present <- vapply(
@@ -109,6 +110,13 @@ phase16_euro_cli_ensure_simulation <- function() {
     "R/competition/uefa_euro_simulation.R",
     c("uefa_euro_run_simulation", "uefa_euro_normalize_nl_interim_projection")
   )
+  phase16_euro_cli_source_if_missing("R/competition/uefa_euro_priority.R", "uefa_euro_priority_capture")
+  phase16_euro_cli_source_if_missing("R/competition/nl_forecast_inputs.R", "nl_elo_validate_forecast_evidence")
+  phase16_euro_cli_source_if_missing("R/competition/uefa_euro_adapter.R", "euro_require")
+  phase16_euro_cli_source_if_missing("R/competition/uefa_euro_discipline.R", "euro_discipline")
+  phase16_euro_cli_source_if_missing("R/competition/uefa_euro_projection.R", "euro_project")
+  phase16_euro_cli_source_if_missing("R/competition/uefa_euro_state.R", "euro_verified_state")
+  phase16_euro_cli_source_if_missing("R/competition/uefa_euro_validation.R", "euro_check_projection")
   invisible(TRUE)
 }
 phase16_euro_cli_source_if_missing(
@@ -287,6 +295,7 @@ phase16_euro_cli_bind_edition <- function(data, edition_id) {
 phase16_euro_cli_normalize_resource <- function(data, resource, edition_id) {
   data <- phase16_euro_cli_bind_edition(data, edition_id)
   if (!nrow(data)) return(data)
+  if (identical(resource, "groups")) data <- euro_activation_groups(data)
   if (identical(resource, "groups") && !"group_id" %in% names(data) && "source_group_id" %in% names(data)) {
     data$group_id <- as.character(data$source_group_id)
   }
@@ -309,7 +318,13 @@ phase16_euro_cli_order_frame <- function(data) {
 }
 
 phase16_euro_cli_order_value <- function(value) {
-  if (is.data.frame(value)) return(phase16_euro_cli_order_frame(value))
+  if (is.data.frame(value)) {
+    if (all(c("score_distribution_id","home_goals","away_goals","normalized","probability") %in% names(value)) &&
+        !anyDuplicated(value[c("score_distribution_id","home_goals","away_goals")])) {
+      return(value[order(value$score_distribution_id, value$home_goals, value$away_goals, method = "radix"), , drop = FALSE])
+    }
+    return(phase16_euro_cli_order_frame(value))
+  }
   if (is.list(value)) {
     output <- lapply(value, phase16_euro_cli_order_value)
     if (!is.null(names(output))) output <- output[sort(names(output), method = "radix")]
@@ -504,6 +519,11 @@ phase16_euro_cli_state_lineage <- function(state_candidate, source_lineage) {
   value <- function(field, fallback = "") {
     phase16_euro_cli_first(row, field, phase16_euro_cli_first(state_candidate, field, fallback))
   }
+  content_hash <- function(path, field) {
+    manifest <- state_candidate$state_manifest
+    index <- match(path, manifest$artifact_path)
+    if (!is.na(index)) as.character(manifest$content_sha256[index]) else value(field)
+  }
   list(
     source_bundle_id = source_lineage$source_bundle_id,
     source_bundle_sha256 = source_lineage$source_bundle_sha256,
@@ -519,10 +539,14 @@ phase16_euro_cli_state_lineage <- function(state_candidate, source_lineage) {
     calibrator_sha256 = value("calibrator_sha256"),
     model_data_cutoff = value("model_data_cutoff"),
     state_manifest_sha256 = state_candidate$state_manifest_sha256 %||% "",
-    forecast_status_sha256 = value("forecast_status_sha256"),
-    forecasts_sha256 = value("forecasts_sha256"),
-    score_distributions_sha256 = value("score_distributions_sha256"),
-    feature_cutoff_sha256 = value("feature_cutoff_sha256")
+    canonical_matches_sha256 = content_hash("state/canonical_matches.csv", "canonical_matches_sha256"),
+    forecast_status_sha256 = content_hash("state/forecast_status.csv", "forecast_status_sha256"),
+    forecasts_sha256 = content_hash("state/forecasts.csv", "forecasts_sha256"),
+    score_distributions_sha256 = content_hash("local/score_distributions.rds", "score_distributions_sha256"),
+    feature_cutoff_sha256 = if (nrow(state_candidate$state_artifacts[["state/forecasts.csv"]] %||% data.frame())) {
+      f <- state_candidate$state_artifacts[["state/forecasts.csv"]]
+      uefa_euro_sim_hash_data(f[c("fixture_id","feature_cutoff_utc")])
+    } else value("feature_cutoff_sha256")
   )
 }
 
@@ -583,7 +607,16 @@ phase16_euro_default_inputs <- function(
     }
   }
   if (!is.null(activation)) source$activation <- activation
+  phase16_euro_cli_ensure_simulation()
   state_candidate <- state_bundle
+  if (is.null(state_candidate) && identical(source$activation$activation_status, "active") &&
+      is.null(source_override) && is.null(activation)) {
+    phase16_euro_cli_source_if_missing("R/competition/uefa_nations_league_adapter.R", "phase15_uefa_nl_read_stage_capture")
+    phase16_euro_cli_source_if_missing("R/competition/source_contracts.R", "phase13_source_sha256")
+    phase16_euro_cli_source_if_missing("R/competition/publication_hashes.R", "phase13_publication_csv_bytes")
+    euro_check_raw(project_root, list(manifest = source$source_manifest, tables = source$resources))
+    state_candidate <- euro_verified_state(project_root, source$raw_snapshot$retrieved_at_utc)
+  }
   if (is.null(state_candidate)) {
     state_result <- phase14_build_competition_state_main(
       args = c("--edition-id", edition_id, "--dry-run"),
@@ -596,7 +629,6 @@ phase16_euro_default_inputs <- function(
   }
   state <- phase16_euro_cli_state_bundle(state_candidate)
   if (is.null(model_lineage)) model_lineage <- phase16_euro_cli_state_lineage(state_candidate, source$source_lineage)
-  phase16_euro_cli_ensure_simulation()
   if (is.null(nl_handoff) && exists("uefa_euro_read_registered_nl_handoff", mode = "function", inherits = TRUE)) {
     nl_handoff <- uefa_euro_read_registered_nl_handoff(project_root = project_root)
   }
@@ -612,7 +644,9 @@ phase16_euro_default_inputs <- function(
     source_lineage = source$source_lineage,
     raw_snapshot = source$raw_snapshot,
     state_bundle = state,
-    state_candidate = state_candidate,
+    state_candidate = if (is.null(state_candidate$euro_ratings)) state_candidate else
+      state_candidate[c("edition_id","candidate_status","state_manifest_sha256")],
+    euro_ratings = state_candidate$euro_ratings,
     model_lineage = model_lineage,
     nl_handoff = nl_handoff,
     simulation = simulation,
@@ -628,7 +662,7 @@ phase16_euro_cli_phase15_handoff <- function(loaded) {
   NULL
 }
 
-phase16_euro_cli_simulation <- function(loaded, activation, options, state, model_lineage) {
+phase16_euro_cli_simulation <- function(loaded, activation, options, state, model_lineage, validation = NULL) {
   if (!identical(tolower(phase16_euro_cli_first(activation, c("activation_status", "lifecycle_state"))), "active") &&
       !identical(tolower(phase16_euro_cli_first(activation$resources$status, c("competition_status", "lifecycle_state"))), "active") &&
       !identical(tolower(phase16_euro_cli_first(activation$resources$status, c("competition_status", "lifecycle_state"))), "scheduled")) {
@@ -638,6 +672,10 @@ phase16_euro_cli_simulation <- function(loaded, activation, options, state, mode
   if (is.function(simulation)) simulation <- simulation(loaded = loaded, options = options)
   if (!is.null(simulation)) return(simulation)
   phase16_euro_cli_ensure_simulation()
+  if (isTRUE(validation$valid) && identical(validation$activation_status, "active") &&
+      is.data.frame(loaded$euro_ratings) && identical(loaded$state_candidate$candidate_status, "valid")) {
+    return(euro_project(loaded, validation, options))
+  }
   # Active-after-draw output may legitimately have no completed standings or
   # forecasts yet.  Preserve official groups/fixtures without fabricating
   # probabilities until the registered Phase 14 inputs are available.
@@ -896,7 +934,7 @@ phase16_euro_cli_build_candidate <- function(loaded, options, source_override = 
     build_activation$reason <- activation_validation$failure_reason %||% activation_validation$reason
     build_activation$forecast_reason <- build_activation$reason
   }
-  simulation <- phase16_euro_cli_simulation(loaded, activation, options, state, model_lineage)
+  simulation <- phase16_euro_cli_simulation(loaded, activation, options, state, model_lineage, activation_validation)
   generated_at <- loaded$generated_at_utc %||% activation_validation$last_refresh_at_utc %||% ""
   candidate <- phase16_build_euro_outcomes_candidate(
     simulation = simulation,
@@ -1025,6 +1063,7 @@ phase16_euro_cli_fresh_replay <- function(loaded, options, normal) {
       c(
         "--vanilla", script,
         "--edition-id", phase16_euro_edition_id(),
+        "--simulations", as.character(options$simulations), "--seed", as.character(options$seed),
         "--dry-run", "--replay-probe", path
       ),
       stdout = TRUE,
