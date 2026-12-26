@@ -1166,6 +1166,10 @@ def publish_pages(root, run):
         remote = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=root, text=True).strip()
         run.command("publisher_remote", ["git", "remote", "set-url", "origin", remote], cwd=checkout)
         run.command("publisher_fetch", ["git", "fetch", "origin", "master"], cwd=checkout, timeout=120)
+        # The temporary clone only needs the public competition routes on disk.
+        # Keep a full index so the staged-path and byte proofs remain unchanged.
+        run.command("publisher_sparse", ["git", "sparse-checkout", "set", "--cone",
+                    "--no-sparse-index", str(PUBLIC)], cwd=checkout)
         run.command("publisher_checkout", ["git", "checkout", "--detach", "FETCH_HEAD"], cwd=checkout)
         target = checkout/PUBLIC
         if target.exists():

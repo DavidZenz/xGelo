@@ -122,11 +122,15 @@ hashes, rules or forecast inputs. After installation, accepted data/outcomes are
 checkout and the temporary copy is removed. Cleanup errors are recorded
 separately and do not prevent valid publication.
 
-An isolated publisher checks out current remote `master`, replaces only
-`docs/competitions/`, verifies the actual Git index bytes, commits that scoped
-change, and pushes without force. It then waits for all 14 public files to
-match the validated hashes over HTTPS. A successful push alone is not a
-verified deployment. The operator checkout and unrelated edits are preserved.
+On APFS the controller uses independent copy-on-write snapshots for staging,
+backup and recovery. Elsewhere it falls back to copying each file.
+
+The isolated publisher uses a sparse checkout of current remote `master`
+for `docs/competitions/`. It retains the full Git index, verifies the staged
+paths and bytes, commits only those pages and pushes without force. It then
+checks all 14 public files against the validated hashes over HTTPS before
+reporting a verified deployment. The operator checkout and unrelated edits
+are preserved.
 
 CL match predictions default to disabled while the team-strength model has
 not passed calibration QA. `--cl-forecasts approved` still requires the real
