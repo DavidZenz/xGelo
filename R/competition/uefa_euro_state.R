@@ -93,11 +93,28 @@ euro_prepare_state <- function(tools, candidate, inputs, as_of) {
   candidate
 }
 
+# Private candidates move twice before publication. Keep the approved selector's
+# exact relative manifest path in serialized forecast rows. Authentication still
+# uses the absolute path and both hashes from the normal national resolver.
+euro_release_lineage <- function(release, selected) {
+  key <- release$release_identity
+  euro_require(identical(release$release_manifest_path, selected$release_manifest_path) &&
+    identical(key$release_id, selected$selector$release_id[[1L]]) &&
+    identical(key$manifest_sha256, selected$manifest_sha256) &&
+    identical(key$selector_self_sha256, selected$selector_self_sha256) &&
+    identical(selected$selector$release_manifest_path[[1L]], paste0(key$release_id, "/release_manifest.csv")),
+    "forecast release differs from the approved selector")
+  release$release_manifest_path <- selected$selector$release_manifest_path[[1L]]
+  release
+}
+
 euro_build_state <- function(root, as_of, replay = FALSE) {
   id <- uefa_euro_edition_id()
   tools <- euro_state_tools(root)
   b <- tools$builder
   args <- b$phase14_build_competition_state_default_inputs(id, root)
+  selected <- phase14_release_read_selector(args$selector_path, args$trusted_release_root)
+  args$resolved_release <- euro_release_lineage(args$resolved_release, selected)
   input <- euro_rating_inputs(root, b, args, as_of)
   args$elo_ratings <- input$ratings
   # The accepted source schema contains match IDs but no stadium. Use only

@@ -3,11 +3,36 @@ library(testthat)
 set.seed(16017L)
 eu_root <- normalizePath(testthat::test_path("..", ".."), mustWork = TRUE)
 for (file in c("uefa_euro_rules.R","uefa_euro_adapter.R","uefa_euro_projection.R",
-               "uefa_euro_discipline.R","nl_forecast_inputs.R","uefa_euro_validation.R")) {
+               "uefa_euro_discipline.R","uefa_euro_state.R","nl_forecast_inputs.R","uefa_euro_validation.R")) {
   sys.source(file.path(eu_root,"R/competition",file), envir = environment())
 }
 sys.source(file.path(eu_root, "tests/testthat/helper-euro-live.R"), envir = environment())
 eu_feed <- function(d) euro_match_feed(d$payload, eu_root, d$identity, d$capture)
+
+test_that("a private EURO candidate retains the same verified release in a different workspace", {
+  sys.source(file.path(eu_root,"R/release/release_contract.R"), envir = environment())
+  releases <- file.path(eu_root,"outputs/releases")
+  selected <- phase14_release_read_selector(file.path(releases, "approved_release.csv"), releases)
+  release <- list(release_manifest_path = selected$release_manifest_path,
+    release_identity = list(release_id = selected$selector$release_id[[1L]],
+      manifest_sha256 = selected$manifest_sha256, selector_self_sha256 = selected$selector_self_sha256))
+  canonical <- euro_release_lineage(release, selected)
+  expect_identical(canonical$release_manifest_path, selected$selector$release_manifest_path[[1L]])
+  expect_identical(canonical$release_identity, release$release_identity)
+  other <- selected
+  other$release_manifest_path <- file.path(tempdir(), canonical$release_manifest_path)
+  moved <- release
+  moved$release_manifest_path <- other$release_manifest_path
+  expect_identical(euro_release_lineage(moved, other), canonical)
+  expect_error(euro_release_lineage(release, other), "approved selector")
+  for (field in names(release$release_identity)) {
+    bad <- release
+    bad$release_identity[[field]] <- "changed"
+    expect_error(euro_release_lineage(bad, selected), "approved selector")
+  }
+  selected$selector$release_manifest_path <- "../release_manifest.csv"
+  expect_error(euro_release_lineage(release, selected), "approved selector")
+})
 
 test_that("a missing kick-off, unresolved qualifier or live result never yields forecast inputs", {
   d <- test_euro_draw(eu_root, decided = FALSE, timed = FALSE)
