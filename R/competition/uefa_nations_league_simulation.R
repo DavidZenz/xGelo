@@ -2105,12 +2105,14 @@ uefa_nl_sim_rank_capture <- function(iteration) {
   individual$ranking_stage <- "individual_league"
   interim <- as.data.frame(iteration$state$interim, stringsAsFactors = FALSE, check.names = FALSE)
   final <- as.data.frame(iteration$final_rankings, stringsAsFactors = FALSE, check.names = FALSE)
-  final_lookup <- final[match(as.character(interim$team_id), as.character(final$team_id)), , drop = FALSE]
   interim$ranking_scope <- "interim_overall"
   interim$rank <- as.integer(interim$interim_rank)
   interim$interim_overall_rank <- as.integer(interim$interim_rank)
-  interim$final_overall_rank <- as.integer(final_lookup$final_overall_rank)
-  interim$ranking_stage <- as.character(final_lookup$ranking_stage)
+  # The EURO queue uses the league-phase ranking. Splitting its probability
+  # by eventual final rank creates several conflicting rows per resolved team.
+  # The final scope below still retains both ranks for each simulated finish.
+  interim$final_overall_rank <- NA_integer_
+  interim$ranking_stage <- "interim_overall"
   final$ranking_scope <- "final_overall"
   final$rank <- as.integer(final$final_overall_rank)
   final$interim_overall_rank <- as.integer(final$interim_rank)

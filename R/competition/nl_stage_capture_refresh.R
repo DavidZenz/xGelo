@@ -1,3 +1,45 @@
+# Official finals may join the same feed as the 24 March legs. A named
+# fixture must agree with the completed tie on each side of its draw.
+nl_check_finals <- function(rows) {
+  semi <- rows[rows$stage_id == "league_a_semi_final", , drop = FALSE]
+  medals <- rows[rows$stage_id %in% c("league_a_final", "league_a_third_place"), , drop = FALSE]
+  if (!nrow(semi) && !nrow(medals)) return(invisible(TRUE))
+  if (nrow(semi) != 2L || anyDuplicated(medals$stage_id))
+    stop("Incomplete or duplicated official Nations League finals", call. = FALSE)
+  pair <- function(a,b) paste(sort(c(a,b)), collapse="/")
+  winner <- function(tie) {
+    if (!nrow(tie) || any(tie$stage_status != "completed"))
+      stop("Nations League finals require completed feeder fixtures", call. = FALSE)
+    tie <- tie[order(tie$leg_number), , drop = FALSE]
+    first <- tie$home_team_id[1L]
+    margin <- sum(ifelse(tie$home_team_id == first, 1, -1) *
+      (as.integer(tie$final_home_goals) - as.integer(tie$final_away_goals)))
+    if (margin != 0) return(if (margin > 0) first else tie$away_team_id[1L])
+    last <- tail(tie,1L)
+    shootout <- as.integer(last$penalty_shootout_home_goals) - as.integer(last$penalty_shootout_away_goals)
+    if (!is.finite(shootout) || shootout == 0L)
+      stop("Nations League feeder shootout unresolved", call. = FALSE)
+    if (shootout > 0) last$home_team_id else last$away_team_id
+  }
+  quarter <- rows[rows$stage_id == "league_a_quarter_final", , drop = FALSE]
+  qualifiers <- vapply(1:4, function(i) winner(quarter[quarter$semifinal_slot == i, , drop = FALSE]), character(1))
+  expected <- c(pair(qualifiers[1], qualifiers[2]), pair(qualifiers[3], qualifiers[4]))
+  actual <- mapply(pair, semi$home_team_id, semi$away_team_id, USE.NAMES = FALSE)
+  if (!setequal(expected, actual) || any(semi$scheduled_at_utc <= max(quarter$scheduled_at_utc)))
+    stop("Official Nations League semi-finals contradict the draw", call. = FALSE)
+  if (nrow(medals)) {
+    winners <- vapply(1:2, function(i) winner(semi[i, , drop = FALSE]), character(1))
+    losers <- setdiff(qualifiers, winners)
+    for (i in seq_len(nrow(medals))) {
+      participants <- if (medals$stage_id[i] == "league_a_final") winners else losers
+      if (!setequal(c(medals$home_team_id[i], medals$away_team_id[i]), participants) ||
+          medals$scheduled_at_utc[i] <= max(semi$scheduled_at_utc))
+        stop("Official Nations League medal match contradicts semi-final results", call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}
+
 # Build the edition's separate knockout capture from the registered fixture
 # response. UEFA omits group from knockout matches; the league state retains
 # its fixed 156-match inventory.
@@ -9,6 +51,7 @@ nl_stage_capture_rows <- function(matches, fixtures, groups, draw, artifact, roo
   if (anyDuplicated(identity$source) || anyDuplicated(identity$team) || anyNA(identity))
     stop("Nations League group roster cannot identify knockout participants", call. = FALSE)
   qf <- "league_a_quarter_final"
+  finals <- c(SEMIFINAL = "league_a_semi_final", FINAL = "league_a_final", THIRD_PLAY_OFF = "league_a_third_place")
   rows <- lapply(matches, function(match) {
     ids <- c(match$homeTeam$id, match$awayTeam$id)
     teams <- identity[match(ids, identity$source), , drop = FALSE]
@@ -16,11 +59,13 @@ nl_stage_capture_rows <- function(matches, fixtures, groups, draw, artifact, roo
       stop("Unrecognized Nations League knockout participants", call. = FALSE)
     round_type <- as.character(match$round$metaData$type)
     leagues <- paste(sort(teams$league), collapse = "")
-    stage <- if (identical(round_type, "QUARTER_FINALS") && identical(leagues, "AA")) qf else
+    single <- length(round_type) == 1L && round_type %in% names(finals) && identical(leagues, "AA")
+    stage <- if (single) unname(finals[round_type]) else if (identical(round_type, "QUARTER_FINALS") && identical(leagues, "AA")) qf else
       if (identical(round_type, "PR_PLAY_OFF") && leagues %in% c("AB", "BC"))
         unname(c(AB = "a_b_playoff", BC = "b_c_playoff")[leagues]) else
           stop("Unrecognized Nations League knockout round or league pairing", call. = FALSE)
-    leg <- as.integer(match$leg$number)
+    if (single && !is.null(match$leg$number)) stop("Unexpected leg in Nations League finals", call. = FALSE)
+    leg <- if (single) 1L else as.integer(match$leg$number)
     if (length(leg) != 1L || !leg %in% 1:2 || !identical(match$competition$id, "2014") ||
         !identical(match$seasonYear, "2027"))
       stop("Invalid Nations League knockout fixture identity or leg", call. = FALSE)
@@ -58,7 +103,7 @@ nl_stage_capture_rows <- function(matches, fixtures, groups, draw, artifact, roo
   if (anyDuplicated(rows$source_fixture_id) ||
       !identical(as.integer(table(factor(rows$stage_id, levels = c(qf, "a_b_playoff", "b_c_playoff")))), rep(8L, 3L)))
     stop("Nations League draw requires eight legs in each of the three stages", call. = FALSE)
-  first <- rows[rows$leg_number == 1L, , drop = FALSE]
+  first <- rows[rows$leg_number == 1L & !rows$stage_id %in% finals, , drop = FALSE]
   second <- rows[rows$leg_number == 2L, , drop = FALSE]
   tie_key <- function(stage, home, away) paste(stage, home, away, sep = "/")
   first_keys <- tie_key(first$stage_id, first$home_team_id, first$away_team_id)
@@ -81,6 +126,7 @@ nl_stage_capture_rows <- function(matches, fixtures, groups, draw, artifact, roo
     rows$semifinal_slot[pair] <- draw$semifinal_slot[index]
     rows$semifinal_draw_source_url[pair] <- draw$draw_source_url[index]
   }
+  nl_check_finals(rows)
   phase15_uefa_nl_adapt_stage_capture(rows, source_url = artifact$source_url,
     retrieved_at_utc = artifact$retrieved_at_utc, source_artifact_id = artifact$artifact_id,
     raw_sha256 = artifact$raw_sha256, project_root = root)$stage_capture

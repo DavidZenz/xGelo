@@ -52,6 +52,89 @@ test_that("the official two-leg draw keeps all three stages and the published se
   expect_error(do.call(nl_draw_api$nl_stage_capture_rows, x), "contradict")
 })
 
+test_that("shootouts use the completed aggregate, including when a leg was not drawn", {
+  x <- nl_draw_fixture()
+  x$artifact$retrieved_at_utc <- "2027-03-29T12:00:00Z"
+  for (i in 1:2) {
+    x$matches[[i]]$status <- "FINISHED"
+    x$matches[[i]]$fullTimeAt <- sub("T.*", "T22:30:00Z", x$matches[[i]]$kickOffTime$dateTime)
+    x$matches[[i]]$score <- list(regular = list(home=2L,away=0L), total = list(home=2L,away=0L))
+  }
+  x$matches[[2]]$score$penalty <- list(home=5L,away=4L)
+  rows <- do.call(nl_draw_api$nl_stage_capture_rows, x)
+  expect_equal(sum(rows$stage_status == "completed"), 2L)
+  expect_equal(sum(rows$penalty_shootout_home_goals == 5L, na.rm=TRUE), 1L)
+  bad <- x
+  bad$matches[[1]]$score <- list(regular=list(home=1L,away=0L),total=list(home=1L,away=0L))
+  expect_error(do.call(nl_draw_api$nl_stage_capture_rows, bad), "tied completed")
+  bad <- x
+  bad$matches[[2]]$score$penalty$away <- 5L
+  expect_error(do.call(nl_draw_api$nl_stage_capture_rows, bad), "winner")
+  bad <- x
+  bad$matches[[1]]$score$penalty <- list(home=4L,away=3L)
+  expect_error(do.call(nl_draw_api$nl_stage_capture_rows, bad), "return fixture")
+})
+
+test_that("single-leg finals require the verified winners or losers of the correct ties", {
+  x <- nl_draw_fixture()
+  x$artifact$retrieved_at_utc <- "2027-06-14T12:00:00Z"
+  complete <- function(m,home,away) {
+    m$status <- "FINISHED"
+    m$fullTimeAt <- sub("T.*", "T22:30:00Z", m$kickOffTime$dateTime)
+    m$score <- list(regular=list(home=home,away=away),total=list(home=home,away=away))
+    m
+  }
+  for (i in 1:8) x$matches[[i]] <- complete(x$matches[[i]], as.integer(i %% 2L), 0L)
+  single <- function(id,round,a,b,day) {
+    m <- x$matches[[1L]]
+    m$leg <- NULL
+    m$id <- as.character(id)
+    m$homeTeam$id <- x$draw$home_team_id[a]
+    m$awayTeam$id <- x$draw$home_team_id[b]
+    m$round$metaData$type <- round
+    m$round$id <- round
+    m$kickOffTime$dateTime <- paste0("2027-06-",day,"T18:45:00Z")
+    complete(m,2L,1L)
+  }
+  x$matches[[25L]] <- single(3001,"SEMIFINAL",1,2,"09")
+  x$matches[[26L]] <- single(3002,"SEMIFINAL",4,3,"10")
+  x$matches[[27L]] <- single(3003,"THIRD_PLAY_OFF",3,2,"13")
+  x$matches[[28L]] <- single(3004,"FINAL",1,4,"13")
+  rows <- do.call(nl_draw_api$nl_stage_capture_rows,x)
+  expect_equal(nrow(rows),28L)
+  expect_equal(sum(rows$stage_id == "league_a_semi_final"),2L)
+  expect_equal(sum(rows$stage_id == "league_a_final"),1L)
+  bad <- x
+  bad$matches[[28L]]$homeTeam$id <- x$draw$home_team_id[2L]
+  expect_error(do.call(nl_draw_api$nl_stage_capture_rows,bad),"medal match")
+  bad <- x
+  bad$matches[[25L]]$homeTeam$id <- x$draw$home_team_id[3L]
+  expect_error(do.call(nl_draw_api$nl_stage_capture_rows,bad),"contradict")
+  x$matches[[2L]]$status <- "UPCOMING"
+  expect_error(do.call(nl_draw_api$nl_stage_capture_rows,x),"completed feeder")
+})
+
+test_that("a settled interim ranking stays unique across different knockout finishes", {
+  ids <- c("team_esp", "team_fra")
+  state <- list(group_rankings = list(),
+    individual = data.frame(team_id = ids, individual_rank = 1:2, ranking_scope = "individual_league"),
+    interim = data.frame(team_id = ids, interim_rank = 1:2))
+  capture <- function(finish) nl_draw_api$uefa_nl_sim_rank_capture(list(
+    state = state, final_rankings = data.frame(team_id = ids, interim_rank = 1:2,
+      final_overall_rank = finish, ranking_stage = "final_overall")))
+  metadata <- list(edition_id = "uefa_nations_league_2026_27", projection_run_id = "test",
+    simulation_seed = 15017L, rules = nl_draw_api$uefa_nl_2026_27_rules(),
+    source_bundle_id = "test", source_bundle_sha256 = strrep("a",64), model_release_id = "test")
+  rows <- nl_draw_api$uefa_nl_sim_aggregate_rankings(rbind(capture(1:2), capture(2:1)), 2L, metadata)
+  interim <- rows[rows$ranking_scope == "interim_overall", ]
+  final <- rows[rows$ranking_scope == "final_overall", ]
+  expect_equal(nrow(interim), 2L)
+  expect_equal(interim$rank[match(ids,interim$team_id)], 1:2)
+  expect_true(all(interim$probability == 1 & is.na(interim$final_overall_rank)))
+  expect_equal(nrow(final), 4L)
+  expect_true(all(final$probability == 0.5))
+})
+
 test_that("a first stage cache accepts only the registered bytes and rolls back on failed read-back", {
   root <- tempfile("nl-first-stage-")
   dir.create(root)
