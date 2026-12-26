@@ -31,6 +31,45 @@ class RetainedRecoveryTests(unittest.TestCase):
             source.write_bytes(b"new source")
             self.assertEqual(clone.read_bytes(), b"candidate")
 
+    def test_isolated_snapshots_for_backup_stage_and_rollback(self):
+        workspace = Path(self.temp.name)/"candidate"
+        targets = refresh.managed_paths(self.root)
+        filename = "mechanical-incumbent.txt"
+        before = refresh.file_inventory(self.root, targets)
+        for relative in targets:
+            folder = workspace/relative
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder/filename).write_text("candidate")
+        run = refresh.Run(self.root)
+        copy_file = refresh.snapshot_copy_function()
+        snapshots = []
+
+        def observe_copy(src, dst):
+            if Path(dst).name == filename:
+                snapshots.append(Path(dst))
+            return copy_file(src, dst)
+
+        def fail_readback(_):
+            for relative in targets:
+                path = self.root/relative/filename
+                self.assertEqual(path.read_text(), "candidate")
+                path.write_text("changed after install")
+                self.assertEqual((workspace/relative/filename).read_text(), "candidate")
+                self.assertEqual((run.base/"backups"/run.id/relative/filename).read_text(), "original")
+            raise refresh.RefreshError("injected post-swap failure")
+
+        with mock.patch.object(refresh, "snapshot_copy_function", return_value=observe_copy), \
+             mock.patch.object(refresh, "validate_payloads", side_effect=fail_readback):
+            with self.assertRaisesRegex(refresh.RefreshError, "injected post-swap failure"):
+                refresh.install_workspace(self.root, workspace, before, run)
+        self.assertEqual(refresh.file_inventory(self.root, targets), before)
+        self.assertEqual(refresh.read_json(run.base/"install-journal.json")["state"], "rolled_back")
+        for relative in targets:
+            self.assertIn(run.base/"backups"/run.id/relative/filename, snapshots)
+            for operation in ("install", "recovery"):
+                sibling = "." + relative.name + "-" + operation + "-" + run.id
+                self.assertIn(self.root/relative.parent/sibling/filename, snapshots)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

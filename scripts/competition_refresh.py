@@ -1002,7 +1002,7 @@ def recover_install(root, journal):
             target.parent.mkdir(parents=True, exist_ok=True)
             recovery = target.with_name("."+target.name+"-recovery-"+data["run_id"])
             shutil.rmtree(recovery, ignore_errors=True)
-            shutil.copytree(old, recovery)
+            shutil.copytree(old, recovery, copy_function=snapshot_copy_function())
             if target.exists():
                 exchange_directories(target, recovery)
                 shutil.rmtree(recovery)
@@ -1039,6 +1039,9 @@ def install_workspace(root, workspace, expected_before, run):
     targets = managed_paths(root)
     if file_inventory(root, targets) != expected_before:
         raise RefreshError("Managed inputs changed during refresh; preserving concurrent edits")
+    # Independent APFS clones keep a complete rollback copy and a complete
+    # sibling stage without duplicating multi-GB unchanged simulation files.
+    copy_file = snapshot_copy_function()
     backup = run.base/"backups"/run.id
     backup.mkdir(parents=True)
     journal = run.base/"install-journal.json"
@@ -1048,7 +1051,10 @@ def install_workspace(root, workspace, expected_before, run):
         source = root/relative
         existed = source.exists()
         if existed:
-            shutil.copytree(source, backup/relative) if source.is_dir() else shutil.copy2(source, backup/relative)
+            if source.is_dir():
+                shutil.copytree(source, backup/relative, copy_function=copy_file)
+            else:
+                copy_file(source, backup/relative)
         entries.append((relative.as_posix(), existed))
     atomic_json(journal, dict(state="preparing", run_id=run.id, backup_root=str(backup), targets=entries))
     try:
@@ -1058,7 +1064,7 @@ def install_workspace(root, workspace, expected_before, run):
         for relative in targets:
             target, source = root/relative, workspace/relative
             stage = target.with_name("."+target.name+"-install-"+run.id)
-            shutil.copytree(source, stage)
+            shutil.copytree(source, stage, copy_function=copy_file)
             stages[relative] = stage
         if file_inventory(root, targets) != expected_before:
             # Nothing was swapped: preserve concurrent edits rather than
