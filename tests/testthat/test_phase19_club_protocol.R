@@ -226,9 +226,10 @@ test_that("complete ordered club gate policy is frozen before assessment", {
     c("candidate_registry.csv", "gate_registry.csv", "seed_registry.csv",
       "feature_contract.csv", "policy_review.json")
   )
-  before <- lapply(files, readBin, what = "raw", n = file.info(files)$size)
+  read_policy <- function() lapply(files, function(path) readBin(path, "raw", file.size(path)))
+  before <- read_policy()
+  review <- phase19_protocol_read_review(files[[5L]])
   protocol <- phase19_load_fixture_club_evaluation_protocol()
-  after <- lapply(files, readBin, what = "raw", n = file.info(files)$size)
 
   expect_s3_class(protocol, "phase19_club_evaluation_protocol")
   expect_identical(protocol$status, "ready")
@@ -236,10 +237,7 @@ test_that("complete ordered club gate policy is frozen before assessment", {
   expect_true(protocol$fixture_authority)
   expect_false(protocol$production_eligible)
   expect_identical(protocol$forecast_domain, "club")
-  expect_identical(protocol$policy_review$decision, "pending")
-  expect_identical(protocol$policy_review$reviewer, "")
-  expect_identical(protocol$policy_review$reviewed_at_utc, "")
-  expect_identical(before, after)
+  expect_identical(protocol$policy_review, review)
 
   gates <- protocol$gate_registry
   expected_ids <- c(
@@ -270,11 +268,45 @@ test_that("complete ordered club gate policy is frozen before assessment", {
   expect_identical(protocol$gate_registry_sha256, phase19_gate_registry_sha256(gates))
 
   production <- phase19_load_club_evaluation_protocol()
-  expect_identical(production$status, "blocked")
-  expect_identical(production$reason_code, "protocol_policy_not_approved")
   expect_identical(production$authority_mode, "production")
   expect_false(production$fixture_authority)
-  expect_false(production$production_eligible)
+  if (identical(review$decision, "accepted")) {
+    expect_silent(phase19_validate_policy_review(review, protocol, require_accepted = TRUE))
+    expect_identical(production$status, "ready")
+    expect_identical(production$reason_code, "")
+    expect_true(production$production_eligible)
+    expect_identical(production$policy_review, review)
+    expect_identical(production$gate_registry, gates)
+    expect_identical(production$protocol_sha256, protocol$protocol_sha256)
+  } else {
+    expect_identical(production$status, "blocked")
+    expect_identical(production$reason_code, "protocol_policy_not_approved")
+    expect_false(production$production_eligible)
+  }
+  expect_identical(read_policy(), before)
+})
+
+test_that("a pending owner review cannot authorize production", {
+  phase19_protocol_test_load()
+  api <- new.env(parent = .GlobalEnv)
+  sys.source(file.path(phase19_protocol_test_root, "R/club/evaluation_protocol.R"), envir = api)
+  pending <- phase19_protocol_test_review(
+    phase19_protocol_components(include_review = FALSE), "pending", "", ""
+  )
+  pending$rationale_code <- "pending_owner_review"
+  pending$review_sha256 <- phase19_policy_review_sha256(pending)
+  api$phase19_protocol_read_review <- function(path) pending
+  fixture <- api$phase19_load_fixture_club_evaluation_protocol()
+  expect_identical(fixture$policy_review$decision, "pending")
+  expect_identical(fixture$policy_review$reviewer, "")
+  expect_identical(fixture$policy_review$reviewed_at_utc, "")
+  expect_false(fixture$production_eligible)
+  blocked <- api$phase19_load_club_evaluation_protocol()
+  expect_identical(blocked$status, "blocked")
+  expect_identical(blocked$reason_code, "protocol_policy_not_approved")
+  expect_identical(blocked$authority_mode, "production")
+  expect_false(blocked$fixture_authority)
+  expect_false(blocked$production_eligible)
 })
 
 test_that("policy owner review must accept and bind every exact parent hash", {
