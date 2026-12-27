@@ -106,6 +106,7 @@ phase16_euro_cli_source_if_missing(
 )
 
 phase16_euro_cli_ensure_simulation <- function() {
+  phase16_euro_cli_source_if_missing("R/release/euro_release.R", "euro_resolve_approved_release")
   phase16_euro_cli_source_if_missing(
     "R/competition/uefa_euro_simulation.R",
     c("uefa_euro_run_simulation", "uefa_euro_normalize_nl_interim_projection")
@@ -530,6 +531,10 @@ phase16_euro_cli_state_lineage <- function(state_candidate, source_lineage) {
     source_artifact_ids = source_lineage$source_artifact_ids,
     source_artifact_paths = source_lineage$source_artifact_paths,
     artifact_manifest_sha256 = source_lineage$artifact_manifest_sha256,
+    score_manifest_path = if (!is.null(state_candidate$euro_ratings))
+      file.path("outputs/releases", state_candidate$resolved_release$release_manifest_path),
+    national_model_dir = if (!is.null(state_candidate$euro_ratings))
+      file.path("outputs/releases", state_candidate$resolved_release$parent_release_identity$release_id, "model"),
     model_release_id = value("model_release_id"),
     model_id = value("model_id"),
     model_sha256 = value("model_sha256"),

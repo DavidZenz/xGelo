@@ -170,6 +170,24 @@ class EuroTrialTests(unittest.TestCase):
             self.execute(reviewed_run=reviewed)
         self.verify_unchanged()
 
+    def test_first_activation_cannot_inherit_review_from_another_score_release(self):
+        reviewed = self.inspect()
+        for field in ("model_release_id", "release_manifest_sha256"):
+            def change_release(phase, args, cwd, env, timeout):
+                self.build(phase, args, cwd, env, timeout)
+                path = cwd/ctrl.EURO_OUTPUT/"outcomes/simulation_metadata.csv"
+                with path.open(newline="") as stream:
+                    row, = csv.DictReader(stream)
+                row[field] = "euro-2028-open-nb-g80-v1" if field == "model_release_id" else "e"*64
+                with path.open("w", newline="") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=row.keys())
+                    writer.writeheader()
+                    writer.writerow(row)
+
+            with self.subTest(field=field), self.assertRaisesRegex(ctrl.RefreshError, "inspected"):
+                self.execute(change_release, reviewed)
+            self.verify_unchanged()
+
     def test_complete_replay_only_enters_private_workspace(self):
         reviewed = self.inspect()
         self.execute(reviewed_run=reviewed)

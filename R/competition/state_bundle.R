@@ -1449,6 +1449,11 @@ phase14_state_bundle_candidate_production <- function(
     return(candidate)
   }
 
+  # The shared preflight authenticates the national fit once. Only an
+  # activated EURO edition can bind the separately approved scoring range.
+  if (phase14_state_bundle_is_euro_edition(edition_id)) {
+    resolved_release <- euro_bind_score_release(resolved_release, trusted_release_root)
+  }
   fixture_rows <- phase14_state_bundle_edition_rows(rows, edition_id, "fixtures")
   result_rows <- if (!is.null(results)) {
     phase14_state_bundle_edition_rows(
@@ -1986,12 +1991,29 @@ phase14_state_bundle_validate_in_memory_candidate <- function(candidate) {
         !setequal(available_ids, grid_ids) || !setequal(available_ids, top_ids)) {
       stop("Phase 14 state forecast/status/grid/top10 coverage is not exact", call. = FALSE)
     }
+    euro <- phase14_state_bundle_is_euro_edition(candidate$edition_id)
+    if (euro && (length(available_ids) || identical(candidate$candidate_status, "valid"))) {
+      release <- candidate$resolved_release
+      root <- dirname(dirname(release$release_dir))
+      euro_assert_score_release(release, euro_score_contract(root))
+      euro_check_score_lineage(candidate$state_manifest, release)
+      euro_check_score_lineage(status, release, detailed = TRUE)
+      if (length(available_ids)) {
+        euro_check_score_lineage(forecasts, release, detailed = TRUE)
+        euro_check_score_lineage(top10, release)
+      }
+    }
     if (length(available_ids)) {
-      if (any(as.integer(forecasts$score_support_max) != 40L) || any(as.integer(forecasts$score_cell_count) != 1681L)) {
+      if (!euro && (any(as.integer(forecasts$score_support_max) != 40L) || any(as.integer(forecasts$score_cell_count) != 1681L))) {
         stop("Phase 14 state available forecasts must use fixed G=40 support", call. = FALSE)
       }
+      by_id <- split(seq_len(nrow(grids)), as.character(grids$score_distribution_id))
       for (fixture_id in available_ids) {
-        grid <- grids[as.character(grids$score_distribution_id) == paste0(fixture_id, "__score"), , drop = FALSE]
+        grid <- grids[by_id[[paste0(fixture_id, "__score")]], , drop = FALSE]
+        if (euro) {
+          euro_validate_score_grid(forecasts[match(fixture_id, forecast_ids), , drop = FALSE], grid)
+          next
+        }
         if (nrow(grid) != 1681L || !identical(sort(unique(as.integer(grid$home_goals))), 0:40) ||
             !identical(sort(unique(as.integer(grid$away_goals))), 0:40)) {
           stop("Phase 14 state local score grid is not the complete G=40 rectangle: ", fixture_id, call. = FALSE)

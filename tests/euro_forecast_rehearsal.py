@@ -7,6 +7,8 @@ time, network provider, or Git index is written. The private site is deleted on 
 """
 import argparse
 import csv
+import datetime as dt
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -22,7 +24,7 @@ import competition_refresh as ctrl
 NL = ctrl.ROUTES["nations-league"]
 
 # Only the network inputs are injected. In particular this still exercises Phase
-# 13 source admission, the incumbent score grid and all production read-backs.
+# 13 source admission, the EURO score release and all production read-backs.
 NL_INPUT = """
 set.seed(16017L)
 stopifnot(basename(getwd()) == "rehearsal", !file.exists(".git"))
@@ -112,16 +114,112 @@ def synthetic_inputs(project):
         win = dict(reason="WIN_REGULAR", team=match["homeTeam"]) if leg == 1 else dict(reason="DRAW")
         match["winner"] = dict(match=win)
     (project/"synthetic-nl.json").write_text(json.dumps(matches, separators=(",", ":"), ensure_ascii=False))
-    # Exercise a supported synthetic field. Real rating spreads may fail the
-    # incumbent tail test. No production rating or model artifact is changed.
-    history = project/"data/processed/elo_ratings.csv"
-    with history.open(newline="") as stream:
-        rows = list(csv.reader(stream))
-    j = rows[0].index("rating")
-    for row in rows[1:]:
-        row[j] = str(1500 + (float(row[j])-1500)*.095)
-    with history.open("w", newline="") as stream:
-        csv.writer(stream, lineterminator="\n").writerows(rows)
+    # Keep the actual spread, including the mismatches the former grid rejected.
+    history = "data/processed/elo_ratings.csv"
+    if not filecmp.cmp(project/history, ROOT/history, shallow=False):
+        raise RuntimeError("The rehearsal must use unmodified national ratings")
+
+
+def check_score_releases(project):
+    def read_rows(path):
+        with (project/path).open(newline="") as stream:
+            return list(csv.DictReader(stream))
+
+    parent, = read_rows("outputs/releases/approved_release.csv")
+    selected, = read_rows("outputs/releases/euro/approved_release.csv")
+    path = Path("outputs/releases/euro")/selected["release_manifest_path"]
+    contract, = read_rows(path)
+    directory = Path("outputs/releases")/parent["release_id"]
+    fit = ctrl.read_json(project/directory/"model_contract.json")
+    if (ctrl.sha(project/path) != selected["manifest_sha256"] or
+            contract["release_id"] != selected["release_id"] or contract["edition_id"] != ctrl.EURO_ID or
+            contract["parent_manifest_sha256"] != parent["manifest_sha256"] or
+            contract["parent_selector_sha256"] != parent["row_sha256"] or
+            contract["parent_release_id"] != parent["release_id"] or
+            contract["model_sha256"] != ctrl.sha(project/directory/fit["model_artifact"]) or
+            contract["calibrator_sha256"] != ctrl.sha(project/directory/fit["calibrator_artifact"]) or
+            contract["calibration_gate_sha256"] != fit["calibration_gate_sha256"] or
+            fit["score_support_g"] != 40 or contract["score_support_max"] != "80" or
+            contract["raw_tail_tolerance"] != "1e-10" or
+            contract["publication_authority"] != "FALSE"):
+        raise RuntimeError("EURO scoring release is not bound to the approved model")
+    # NL group play has finished, so check the live legs as well as state.
+    legs = ctrl.read_json(project/"outputs/competition"/NL/"official_leg_forecasts/forecasts.json")
+    if (not legs["rows"] or legs["release_id"] != parent["release_id"] or
+            legs["release_selector_sha256"] != parent["row_sha256"] or
+            legs["release_manifest_sha256"] != parent["manifest_sha256"] or
+            any(leg["model_release_id"] != parent["release_id"] or
+                leg["model_sha256"] != contract["model_sha256"] or
+                leg["calibrator_sha256"] != contract["calibrator_sha256"] for leg in legs["rows"])):
+        raise RuntimeError("NL knockout forecasts changed release")
+    for edition, selection, support in ((NL, parent, 40), (ctrl.EURO_ID, selected, 80)):
+        base = Path("outputs/competition")/edition
+        rows = read_rows(base/"state/forecasts.csv")
+        manifest = read_rows(base/"audit/state_manifest.csv")
+        if len(manifest) != 11 or (edition == ctrl.EURO_ID and
+                (len(rows) != 192 or len({row["fixture_id"] for row in rows}) != 192)):
+            raise RuntimeError(f"Incomplete scoring rehearsal in {edition}")
+        for row in rows + manifest:
+            if (row["model_release_id"] != selection["release_id"] or
+                    row["release_manifest_sha256"] != selection["manifest_sha256"] or
+                    row["release_selector_sha256"] != selection["row_sha256"] or
+                    row["model_sha256"] != contract["model_sha256"] or
+                    row["calibrator_sha256"] != contract["calibrator_sha256"]):
+                raise RuntimeError(f"Wrong release lineage in {edition}")
+        for row in rows:
+            if (int(row["score_support_min"]) != 0 or int(row["score_support_max"]) != support or
+                    int(row["score_cell_count"]) != (support + 1)**2 or
+                    not 0 <= float(row["raw_tail_mass"]) <= 1e-10 or
+                    row["calibration_gate_sha256"] != contract["calibration_gate_sha256"]):
+                raise RuntimeError(f"Invalid grid or calibration in {edition}")
+    outcomes = read_rows(ctrl.EURO_OUTPUT/"outcomes/outcomes_manifest.csv")
+    for row in outcomes:
+        parents = dict(zip(row["parent_paths"].split("|"), row["parent_sha256"].split("|")))
+        if (row["model_release_id"] != selected["release_id"] or
+                row["release_manifest_sha256"] != selected["manifest_sha256"] or
+                row["release_selector_sha256"] != selected["row_sha256"] or
+                row["model_sha256"] != contract["model_sha256"] or
+                row["calibrator_sha256"] != contract["calibrator_sha256"]):
+            raise RuntimeError("EURO outcomes have stale scoring lineage")
+        if (Path(row["artifact_path"]).name in {"qualification_ledger.csv", "team_path_probabilities.csv",
+                                                "simulation_metadata.csv"} and
+                parents.get(path.as_posix()) != selected["manifest_sha256"]):
+            raise RuntimeError("EURO outcomes refer to the wrong scoring manifest")
+    print("Verified EURO G=80, NL G=40 and identical national model and calibration hashes", flush=True)
+
+
+def check_completed_leg(public):
+    """Test the serialized forecast gate on a private in-memory result transition."""
+    data = ctrl.read_json(public/"euro-qualifying/payload.json")
+    key = ctrl.EURO_ID+"-2051063"
+
+    def leg(section):
+        row, = (r for r in data["sections"][section]["rows"] if r["fixture_id"] == key)
+        return row
+
+    now = dt.datetime.fromisoformat(data["metadata"]["last_refresh_at_utc"].replace("Z", "+00:00"))
+    data["metadata"]["lifecycle_state"] = "in_progress"
+    kickoff = (now - dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    leg("fixtures").update(source_status="FINISHED", scheduled_at_utc=kickoff, confirmed_kickoff_at_utc=kickoff)
+    leg("results").update(match_status="completed", source_status="FINISHED", home_goals=0, away_goals=3,
+                          scheduled_at_utc=kickoff, confirmed_kickoff_at_utc=kickoff)
+    forecast = leg("match_forecasts")
+    forecast.update(forecast_status="unavailable", suppression_reason="status_ineligible",
+                    p_home=None, p_draw=None, p_away=None, expected_home_goals=None, expected_away_goals=None)
+    if ctrl.validate_euro_public(data, now)["available_matches"] != 191:
+        raise RuntimeError("The completed leg changed the remaining forecast inventory")
+    for field in ("p_home", "p_draw", "p_away", "forecast_status"):
+        previous = forecast[field]
+        forecast[field] = "available" if field == "forecast_status" else 0.5
+        try:
+            ctrl.validate_euro_public(data, now)
+        except ctrl.RefreshError:
+            pass
+        else:
+            raise RuntimeError(f"Finished match wrongly accepted {field}")
+        finally:
+            forecast[field] = previous
+    print("Verified that a finished match cannot regain odds or available status", flush=True)
 
 
 def exercise(project, browser):
@@ -147,6 +245,7 @@ def exercise(project, browser):
     if receipt["status"] != "validated":
         raise RuntimeError(receipt)
     ctrl.validate_euro_trial(project, receipt)
+    check_score_releases(project)
     public = project/ctrl.PUBLIC
     # CL facts only inside this disposable test. Nothing is pushed or installed.
     invoke("render", "scripts/stage_non_wc_dashboards.R", "--stage-root", str(project/"docs/test-stage"),
@@ -155,6 +254,7 @@ def exercise(project, browser):
     checks = ctrl.validate_payloads(public)["euro-qualifying"]
     if checks["available_matches"] != 192 or checks["qualification_teams"] != 54:
         raise RuntimeError(checks)
+    check_completed_leg(public)
     if browser:
         subprocess.run(["node", str(ROOT/"tests/euro_active_dashboard_browser.cjs"),
                         str(public/"euro-qualifying")], cwd=project, check=True)

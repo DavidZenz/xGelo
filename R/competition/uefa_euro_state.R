@@ -1,5 +1,5 @@
-# Model inputs for EURO use the same national-team rating policy and
-# immutable approved release as the Nations League. No fitting occurs here.
+# EURO uses the national fit and rating policy. The state builder binds the
+# separate EURO score release after source activation. No fitting occurs here.
 euro_state_tools <- function(root) {
   writer <- new.env(parent = globalenv())
   sys.source(file.path(root, "scripts/refresh_nations_league_state.R"), envir = writer)

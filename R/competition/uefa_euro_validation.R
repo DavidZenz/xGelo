@@ -16,6 +16,9 @@ euro_check_projection <- function(outcomes, state, handoff, as_of, minimum = 1L)
   interim <- euro_interim(handoff, ids)
   n <- as.numeric(meta$simulation_count)
   rules <- uefa_euro_2026_28_rules()
+  euro_require(identical(meta$model_release_id, euro_score_id()) &&
+    identical(meta$release_selector_sha256, euro_score_selector_hash()),
+    "qualification projection has the wrong EURO scoring release")
   euro_require(nrow(meta) == 1L && identical(meta$status, "active") && meta$edition_id == id &&
     is.finite(n) && n == floor(n) && n >= minimum && meta$scenario_status == "resolved" &&
     meta$simulation_seed == 16017L && meta$probability_sampling_policy == "calibrated_1x2" &&
@@ -42,6 +45,10 @@ euro_check_projection <- function(outcomes, state, handoff, as_of, minimum = 1L)
       all(f[[paste0("parent_",field,"_sha256")]] == hash), "incorrect forecast inputs")
   }
   available <- f$forecast_status == "available"
+  for (field in c("model_release_id","release_manifest_sha256","release_selector_sha256","model_sha256")) {
+    euro_require(field %in% names(f) && all(f[[field]][available] == state$state_manifest[[field]][1L]),
+      paste("wrong fixture scoring release", field))
+  }
   euro_require(nrow(f) == 192L && length(ids) == 54L && nrow(fixtures) == nrow(f) &&
     !anyDuplicated(f$fixture_id) && setequal(f$fixture_id, fixtures$fixture_id) &&
     setequal(f$fixture_id[available], forecasts$fixture_id) &&

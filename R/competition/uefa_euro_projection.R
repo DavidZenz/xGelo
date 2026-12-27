@@ -1,10 +1,9 @@
-# Group-stage projection for the approved Phase 14 calibrated release.
+# Group-stage projection for the approved EURO scoring release.
 # All stochastic work runs inside the existing Phase 16 seed scope.
 euro_draw_scores <- function(row, grid, count) {
-  euro_require(nrow(row) == 1L && identical(as.character(row$primary_probability_view), "calibrated_1x2") &&
-    row$score_support_max == 40L && row$score_support_min == 0L && nrow(grid) == 41L^2 &&
-    row$score_cell_count == nrow(grid) && is.finite(row$raw_tail_mass) && row$raw_tail_mass <= 1e-10 &&
-    all(grid$raw_tail_mass <= 1e-10) && all(grid$normalized), "incomplete score support")
+  euro_require(nrow(row) == 1L && row$score_support_max == 80L && nrow(grid) == 6561L,
+    "incomplete score support")
+  euro_validate_score_grid(row, grid)
   p <- uefa_euro_sim_probability_vector(forecast = row)
   grid <- uefa_euro_sim_grid(grid, row$fixture_id, row$score_distribution_id)
   grid <- grid[order(grid$home_goals, grid$away_goals), ]
@@ -290,11 +289,13 @@ euro_pair_forecasts <- function(pair, ids, loaded) {
     confirmed_kickoff_at_utc = boundary, kickoff_confirmed = TRUE, source_status = "UPCOMING", venue = "home")
   prediction <- phase14_build_fixture_forecasts(canonical_matches = matches,
     team_registry = file.path(root, "data/competition/registries/team_identity.csv"),
+    resolved_release = loaded$euro_release,
     trusted_release_root = file.path(root, "outputs/releases"),
     national_team_xg_registry = file.path(root, "data/competition/registries/national_team_xg_sources.csv"),
     edition_registry = file.path(root, "data/competition/registries/competition_editions.csv"),
     elo_ratings = loaded$euro_ratings, generated_at_utc = as_of, edition_lifecycle_state = "scheduled")
   f <- prediction$forecasts
+  euro_check_score_lineage(f, loaded$euro_release, detailed = TRUE)
   euro_require(nrow(f) == nrow(pair) && !anyDuplicated(f$fixture_id) && setequal(key, f$fixture_id) &&
     all(prediction$fixture_status$forecast_status == "available") &&
     all(f$model_release_id == loaded$model_lineage$model_release_id) &&
@@ -429,6 +430,10 @@ euro_project <- function(loaded, validation, options) {
   interim <- euro_interim(loaded$nl_handoff, ids)
   state <- loaded$state_bundle
   state$source_as_of <- loaded$generated_at_utc
+  # Resolve once per replay, after reordering the input rows. The fitted R
+  # objects must never be treated as reversible tables of tournament data.
+  loaded$euro_release <- euro_resolve_approved_release(file.path(loaded$project_root, "outputs/releases"))
+  euro_check_score_lineage(state$state_manifest, loaded$euro_release)
   euro_require(is.data.frame(state$state_manifest) &&
     all(state$state_manifest$validation_status == "valid") &&
     all(state$state_manifest$source_bundle_sha256 == loaded$source_lineage$source_bundle_sha256) &&

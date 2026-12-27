@@ -21,7 +21,7 @@ phase17_provider_source_authorities <- function(project_root) {
     "R/benchmark/baselines.R", "R/competition/form.R",
     "R/competition/uefa_nations_league_rules.R", "R/competition/uefa_nations_league_rule_inputs.R", "R/competition/standings.R",
     "R/competition/edition_registry.R", "R/competition/team_identity.R",
-    "R/release/release_contract.R", "R/competition/forecast_layer.R",
+    "R/release/release_contract.R", "R/release/euro_release.R", "R/competition/forecast_layer.R",
     "R/competition/state_bundle.R", "R/competition/nl_forecast_inputs.R", "R/competition/uefa_euro_rules.R", "R/competition/uefa_euro_priority.R",
     "R/competition/uefa_euro_outcomes.R", "R/competition/uefa_nations_league_outcomes.R",
     "R/competition/uefa_nations_league_adapter.R", "R/competition/nl_official_leg_forecasts.R"
@@ -421,6 +421,18 @@ phase17_production_callbacks <- function(
     values$canonical_matches <- euro$source$tables$fixtures
     values$elo_ratings <- registry$elo_ratings
     values$edition_lifecycle_state <- as.character(euro$source$tables$status$competition_status[[1L]])
+    if (!identical(euro$lifecycle_state, "pre_draw")) {
+      # Use the same verified venues, as-of time and Elo history as the
+      # installed EURO state. The shared national selector remains mandatory.
+      api <- new.env(parent = environment(phase17_provider_verify_euro))
+      sys.source(file.path(project_root, "scripts/build_euro_qualifying_outcomes.R"), api)
+      api$phase16_euro_cli_ensure_simulation()
+      verified <- api$euro_verified_state(project_root, euro$source_retrieved_at_utc)
+      values$canonical_matches <- verified$fixtures
+      values$elo_ratings <- verified$euro_ratings
+      values$resolved_release <- verified$resolved_release
+      values$generated_at_utc <- euro$source_retrieved_at_utc
+    }
     values
   }
   phase14_state_candidate <- function() {

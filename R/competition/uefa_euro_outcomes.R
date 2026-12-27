@@ -498,6 +498,10 @@ phase16_euro_build_metadata <- function(simulation, view, source, state, rules_l
 
 phase16_euro_parent_graph <- function(source, state, rules_lineage, model_lineage, metadata) {
   hash <- function(value, label) phase16_euro_hash_or_derive(value, label)
+  model_artifact <- function(file) {
+    if (is.null(model_lineage$national_model_dir)) return("outputs/releases/model_manifest.csv")
+    file.path(model_lineage$national_model_dir, file)
+  }
   list(
     phase14_state_manifest = list(path = "audit/state_manifest.csv", sha256 = hash(state$state_manifest_sha256, "phase14 state manifest")),
     phase14_forecast_status = list(path = "state/forecast_status.csv", sha256 = hash(model_lineage$forecast_status_sha256, "forecast status")),
@@ -507,9 +511,9 @@ phase16_euro_parent_graph <- function(source, state, rules_lineage, model_lineag
     source_bundle_manifest = list(path = source$source_manifest_path %||% "data/competition/accepted/uefa_euro_2028_qualifying/source_bundle_manifest.csv", sha256 = hash(model_lineage$artifact_manifest_sha256, "source bundle manifest")),
     source_bundle = list(path = "data/competition/registries/source_bundles.csv", sha256 = hash(source$source_bundle_sha256, "source bundle")),
     ruleset = list(path = "rules/uefa_euro_2026_28_rules", sha256 = hash(rules_lineage$ruleset_sha256, "ruleset")),
-    model_release = list(path = "outputs/releases/approved_release.csv", sha256 = hash(model_lineage$release_manifest_sha256, "model release")),
-    model = list(path = "outputs/releases/model_manifest.csv", sha256 = hash(model_lineage$model_sha256, "model")),
-    calibrator = list(path = "outputs/releases/model_manifest.csv", sha256 = hash(model_lineage$calibrator_sha256, "calibrator")),
+    model_release = list(path = model_lineage$score_manifest_path %||% "outputs/releases/approved_release.csv", sha256 = hash(model_lineage$release_manifest_sha256, "model release")),
+    model = list(path = model_artifact("approved_model.rds"), sha256 = hash(model_lineage$model_sha256, "model")),
+    calibrator = list(path = model_artifact("calibrator.rds"), sha256 = hash(model_lineage$calibrator_sha256, "calibrator")),
     simulation_metadata = list(path = "outcomes/simulation_metadata.csv", sha256 = hash(phase16_euro_table_content_hash(metadata), "simulation metadata"))
   )
 }

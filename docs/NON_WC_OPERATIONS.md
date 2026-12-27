@@ -180,12 +180,40 @@ Rscript --vanilla scripts/refresh_euro_qualifying.R --check-support
   A placeholder can resolve only to the correct winner or loser of its
   registered two-legged Nations League quarter-final. All 54 teams,
   12 groups and 192 confirmed UTC kickoffs are required.
-- The support diagnostic uses the current accepted Nations League ratings
-  and only identified, timed future matches. It reports fixtures whose
-  probability outside the approved 0–40 score grid exceeds `1e-10`. Ratings
-  will evolve. This check grants no authority. The release recomputes all
-  distributions using the exact accepted inputs, including any simulated
-  play-off pairing. A single unsupported distribution stops the candidate.
+- EURO qualifying uses the [EURO scoring selector](../outputs/releases/euro/approved_release.csv).
+  The [0–80 release](../outputs/releases/euro/euro-2028-open-nb-g80-v1/release_manifest.csv)
+  pins the national selector, parent manifest, model, calibrator, evidence
+  dates and calibration gate. Both edition registry entries continue to
+  identify the same national fit. Nations League retains its 0–40 grid.
+  The EURO selector cannot authorize publication or replace a missing
+  national release. A change to either selected artifact requires review.
+- The support diagnostic checks the identified, timed future fixtures
+  against the current accepted Nations League ratings. It reports the
+  selected EURO release and checks omitted probability both by summing
+  the goal probabilities and by calculating the upper tails directly.
+  `unsupported_pairs = 0` applies only to `timed_pairs`. Always check
+  `source_ready`, `pending_slots` and `missing_utc` separately.
+- Every unplayed group fixture and simulated play-off pairing requires the
+  full 81 × 81 grid. Check the original omitted mass against `1e-10` before
+  using the normalized grid. The validator checks the range, all 6,561
+  unique cells, probability sum and release identity again on read-back.
+  Ratings and venues can change. One unsupported match blocks the candidate.
+  Do not trim the rating difference, drop the match or use a wider grid
+  for individual fixtures.
+- To check the historical impact, run `Rscript --vanilla tests/euro_score_history.R`
+  from the project root with the archived Phase 09 score distributions.
+  The test authenticates the original grid file, verifies every overlapping
+  probability, extends each negative binomial margin and applies the same
+  12 chronological calibration fits. It compares all 630 matches under
+  the original scoring rules. This read-only test grants no release authority.
+- Run `Rscript --vanilla tests/euro_score_scenarios.R` against the accepted
+  Nations League ratings to stress all 2,862 ordered home play-off pairings
+  and every group fixture across the 16 quarter-final assignments and three
+  venue classifications. The test independently calculates win, draw and
+  loss probabilities from the two goal distributions and applies the frozen
+  calibration with the acceptance test's reference implementation. These
+  hypothetical cases include pairings that may never occur. A real release
+  must recheck the actual fixtures and ratings.
 - A full run records `euro_qualifying` in the controller's JSON receipt.
   `pending` lists unresolved slots, UTC times or match statuses. `blocked`
   gives the cause of an input, model or verification failure. Before first
@@ -243,10 +271,12 @@ edition continue through the ordinary publication checks.
 
 The offline first-activation rehearsal requires the pre-draw snapshot,
 eight upcoming Nations League quarter-final legs, the approved local release
-and current CL facts. It uses synthetic quarter-final scores, a fully timed
-test draw and less dispersed test seed ratings in a temporary directory.
-It runs the actual national forecast, replay, installation and publication
-validators with CL facts only inside that directory. Nothing is pushed.
+and current CL facts. It uses synthetic quarter-final scores and a fully
+timed test draw in a temporary directory. The starter ratings are identical
+to the accepted national seed file. It checks both release identities and
+the shared model and calibration hashes alongside the actual forecast,
+replay, installation and publication validators. The test renders CL facts
+only in that directory. Nothing is pushed.
 Allow time for several full simulations. Add `--browser` with Playwright
 available to exercise the active page before the directory is removed.
 
@@ -366,6 +396,8 @@ python3 -m unittest discover -s tests/operations -v
 bash <<'BASH'
   source scripts/lib/rscript_runtime.sh
   xgelo_resolve_rscript || exit 1
+  "$R_SCRIPT" --vanilla -e 'testthat::test_file("tests/testthat/test_euro_score_release.R", stop_on_failure = TRUE)' || exit 1
+  "$R_SCRIPT" --vanilla -e 'testthat::test_file("tests/testthat/test_euro_live_forecasts.R", stop_on_failure = TRUE)' || exit 1
   "$R_SCRIPT" --vanilla -e 'testthat::test_file("tests/testthat/test_nl_simulation_precision.R")' || exit 1
   "$R_SCRIPT" --vanilla -e 'testthat::test_file("tests/testthat/test_non_wc_dashboard_readiness.R")'
 BASH

@@ -66,7 +66,7 @@ euro_support_audit <- function(root, feed, api) {
     scheduled_at_utc = m$kickOffTime$dateTime, confirmed_kickoff_at_utc = m$kickOffTime$dateTime,
     kickoff_confirmed = TRUE, venue = api$euro_venue(m), stringsAsFactors = FALSE)))
   release_root <- file.path(root, "outputs/releases")
-  release <- phase14_resolve_approved_release(file.path(release_root,"approved_release.csv"), release_root)
+  release <- euro_resolve_approved_release(release_root)
   adapted <- b$phase14_adapt_matches_for_forecast(matches, registry)
   features <- b$phase14_build_release_features(adapted, release, elo_ratings = input$ratings, team_registry = registry)
   euro_require(isTRUE(features$cutoff_safe) && identical(features$feature_evidence_status, "available"),
@@ -74,17 +74,25 @@ euro_support_audit <- function(root, feed, api) {
   # Use the release's exact per-team count law. No grid normalization or
   # probability publication is performed on this path.
   means <- benchmark_nb_means(release$model, features$feature_table)
+  g <- release$support_max
   tail <- vapply(seq_len(nrow(matches)), function(i) {
-    p <- sum(stats::dnbinom(0:40, size = means$home_theta, mu = means$home[i]))
-    q <- sum(stats::dnbinom(0:40, size = means$away_theta, mu = means$away[i]))
+    p <- sum(stats::dnbinom(0:g, size = means$home_theta, mu = means$home[i]))
+    q <- sum(stats::dnbinom(0:g, size = means$away_theta, mu = means$away[i]))
     max(0, 1 - p*q)
   }, numeric(1L))
-  euro_require(all(is.finite(tail)), "non-finite probability outside score support")
-  bad <- tail > 1e-10
+  # Independent upper tails retain precision even below machine epsilon.
+  home <- stats::pnbinom(g, size = means$home_theta, mu = means$home, lower.tail = FALSE)
+  away <- stats::pnbinom(g, size = means$away_theta, mu = means$away, lower.tail = FALSE)
+  analytical <- home + away - home * away
+  euro_require(all(is.finite(c(tail, analytical))), "non-finite probability outside score support")
+  bad <- tail > 1e-10 | analytical > 1e-10
   list(timed_pairs = nrow(matches), rating_snapshot = input$provenance$as_of_utc,
-    score_support_max = 40L, tail_limit = "1e-10", unsupported_pairs = sum(bad),
+    release_id = release$release_identity$release_id,
+    parent_release_id = release$parent_release_identity$release_id,
+    release_manifest_sha256 = release$release_identity$manifest_sha256,
+    score_support_max = g, score_cell_count = (g + 1L)^2, tail_limit = "1e-10", unsupported_pairs = sum(bad),
     unsupported_fixture_ids = as.list(sort(sub("^.*-", "", matches$fixture_id[bad]))),
-    maximum_tail = sprintf("%.6g", max(tail)))
+    maximum_tail = sprintf("%.6g", max(tail)), analytical_maximum_tail = sprintf("%.6g", max(analytical)))
 }
 
 euro_refresh_main <- function(args = commandArgs(trailingOnly = TRUE)) {
