@@ -24,6 +24,16 @@ credentials and original crest images local. The deployed batch
 - [ ] Confirm the GitHub diff and checks, merge the reviewed head, verify
   the Pages deployment and compare the public files and browser results.
 
+## Fixed target regression
+
+The test fixture originally recorded the source outside the Phase 20 graph
+at `93a171a5`. The approved promotion in `6b479fbf` changed three portions
+of the Phase 19 functions in `_targets.R` for the release selector, fitted
+candidate hashes and scores. The integrated file matches that promotion
+byte for byte. The Phase 20 definitions and declarations are unchanged.
+The fixture now pins the promoted source outside the graph. The equality
+check, 14 targets, 14 edges and runtime gates are unchanged.
+
 ## Publication boundaries
 
 The CL evaluation and tournament policies retain all existing checks.

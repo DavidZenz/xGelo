@@ -123,5 +123,5 @@
     "ucl20_build_status": []
   },
   "snapshot_authority": "non_authoritative_target_snapshot; consumers must use the fixed persisted reader for current authority",
-  "non_phase20_source_sha256": "045293865c08b70543169c1dd075fd1b0b5d32fd3b968845d11fb89ead2e1e08"
+  "non_phase20_source_sha256": "3458ae5934020ed42182247d8e3c99def3a47a6e1821a5ec3b29ad74443f872b"
 }
