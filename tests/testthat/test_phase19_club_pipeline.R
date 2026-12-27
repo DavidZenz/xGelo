@@ -10,7 +10,8 @@ source(file.path(phase19_pipeline_root, "tests/testthat/helper_phase19_club_fixt
 phase19_test_load()
 source(file.path(phase19_pipeline_root, "R/club/release.R"), local = .GlobalEnv)
 
-phase19_pipeline_cli <- function(arguments = character()) {
+phase19_pipeline_cli <- function(arguments) {
+  stopifnot(length(arguments) > 0L)
   script <- file.path(phase19_pipeline_root, "scripts/run_phase19_club_evaluation.R")
   output <- suppressWarnings(system2(
     file.path(R.home("bin"), "Rscript"),
@@ -30,18 +31,24 @@ phase19_pipeline_tmp_dir <- function(label) {
 }
 
 test_that("the production controller is an explicit fail-closed entrypoint", {
-  output_path <- file.path(phase19_pipeline_root, "outputs/club_model/blocked/phase19-production-blocked.json")
-  selector_path <- file.path(phase19_pipeline_root, "outputs/releases/club/approved_release.csv")
-  before <- if (file.exists(output_path)) readBin(output_path, "raw", file.info(output_path)$size) else NULL
-  result <- phase19_pipeline_cli()
+  project <- phase19_test_blocked_project()
+  output_path <- file.path(project, "outputs/club_model/production/controller_result.json")
+  result <- phase19_test_blocked_cli(project)
   expect_identical(result$status, 0L)
   expect_match(result$text, "no_accepted_club_history", fixed = TRUE)
   expect_match(result$text, "human_needed", fixed = TRUE)
-  expect_false(file.exists(selector_path))
-  if (is.null(before) && file.exists(output_path)) unlink(output_path, force = TRUE)
-  if (!is.null(before) && file.exists(output_path)) {
-    expect_identical(readBin(output_path, "raw", file.info(output_path)$size), before)
-  }
+  record <- jsonlite::read_json(output_path)
+  expect_identical(record$status, "human_needed")
+  expect_identical(record$reason_code, "no_accepted_club_history")
+  expect_identical(record$promotion_status, "blocked")
+  expect_false(record$model_work_started)
+  expect_false(record$release_mutated)
+  expect_false(record$selector_mutated)
+  expect_false(file.exists(file.path(project, "outputs/releases/club/approved_release.csv")))
+  before <- readBin(output_path, "raw", file.size(output_path))
+  expect_identical(phase19_test_blocked_cli(project)$status, 0L)
+  expect_identical(readBin(output_path, "raw", file.size(output_path)), before)
+  expect_false(dir.exists(file.path(project, "outputs/releases/club")))
 })
 
 test_that("explicit fixture mode completes through an isolated fixture release", {
@@ -159,24 +166,29 @@ test_that("the target manifest contains a validated club-only authority chain", 
 
 test_that("blocked club targets complete truthfully without release or selector files", {
   skip_if_not_installed("targets")
-  withr::local_dir(phase19_pipeline_root)
+  project <- phase19_test_blocked_project()
+  # Resolve the same optional local libraries as _targets.R without copying
+  # package installations or sharing the live target store.
+  libs <- file.path(phase19_pipeline_root, "data/cache", c("phase11-library", "phase10-library"))
+  withr::local_libpaths(libs[dir.exists(libs)], action = "prefix")
+  withr::local_dir(project)
+  store <- file.path(project, "_targets")
   targets::tar_make(
     names = c("club_release_state", "club_selector_state"),
-    callr_function = NULL, script = "_targets.R",
+    script = "_targets.R", store = store,
     reporter = "silent"
   )
-  decision <- targets::tar_read(club_promotion_decision, store = file.path(phase19_pipeline_root, "_targets"))
-  release <- targets::tar_read(club_release_state, store = file.path(phase19_pipeline_root, "_targets"))
-  selector <- targets::tar_read(club_selector_state, store = file.path(phase19_pipeline_root, "_targets"))
+  decision <- targets::tar_read(club_promotion_decision, store = store)
+  release <- targets::tar_read(club_release_state, store = store)
+  selector <- targets::tar_read(club_selector_state, store = store)
   expect_identical(decision$status, "blocked")
-  expect_true(decision$reason_code %in% c(
-    "no_accepted_club_history", "no_accepted_current_ucl",
-    "current_ucl_identity_incomplete", "protocol_policy_not_approved",
-    "fold_inventory_not_approved"
-  ))
+  expect_identical(decision$reason_code, "no_accepted_club_history")
   expect_identical(release$status, "blocked")
+  expect_identical(release$reason_code, decision$reason_code)
   expect_identical(selector$status, "blocked")
-  expect_false(file.exists(file.path(phase19_pipeline_root, "outputs/releases/club/approved_release.csv")))
+  expect_identical(selector$reason_code, decision$reason_code)
+  expect_false(file.exists(file.path(project, "outputs/releases/club/approved_release.csv")))
+  expect_false(dir.exists(file.path(project, "outputs/releases/club")))
 })
 
 test_that("club file targets are explicit and downstream invalidation parents are visible", {

@@ -63,13 +63,17 @@ goal_model_test_context <- local({
         base_rating = 1500, home_advantage = 60,
         k_factor = 20, inactivity_factor = 0.995
       )
+      # The snapshot extends past kickoff. Do not age the pre-match ratings
+      # through the remaining months of the fixture corpus.
+      kickoff_utc <- "2025-06-01T18:00:00Z"
       rating <- phase19_replay_club_ratings(
-        training, current, parameters, cutoff_utc = training$cutoff_utc
+        training, current, parameters, cutoff_utc = kickoff_utc
       )
       protocol <- phase19_load_fixture_club_evaluation_protocol()
       value <<- list(
         root = root, training = training, current = current,
-        parameters = parameters, rating = rating, protocol = protocol
+        parameters = parameters, rating = rating, protocol = protocol,
+        kickoff_utc = kickoff_utc
       )
     }
     value
@@ -86,8 +90,8 @@ goal_model_test_fixtures <- function(context) {
   scheduled <- data.frame(
     fixture_id = c("ucl_fixture_b", "ucl_fixture_a"),
     forecast_domain = "club", authority_mode = "fixture",
-    boundary_id = "kickoff:2025-06-01T18:00:00Z",
-    kickoff_utc = "2025-06-01T18:00:00Z",
+    boundary_id = paste0("kickoff:", context$kickoff_utc),
+    kickoff_utc = context$kickoff_utc,
     home_club_id = c("club_gamma", "club_alpha"),
     away_club_id = c("club_delta", "club_beta"),
     status = "scheduled", counts_for_model = FALSE,
@@ -99,7 +103,7 @@ goal_model_test_fixtures <- function(context) {
 
 goal_model_test_fit <- function(context = goal_model_test_context(),
                                 model_id = "club_elo_nb",
-                                cutoff_utc = "2025-06-01T18:00:00Z",
+                                cutoff_utc = context$kickoff_utc,
                                 rating = context$rating) {
   phase19_fit_club_goal_model(
     registration = goal_model_test_registration(context, model_id),
@@ -109,6 +113,18 @@ goal_model_test_fit <- function(context = goal_model_test_context(),
     cutoff_utc = cutoff_utc
   )
 }
+
+test_that("a rating state aged beyond kickoff cannot be used for earlier fixtures", {
+  context <- goal_model_test_context()
+  expect_identical(context$rating$state$as_of_boundary, context$kickoff_utc)
+  expect_gt(context$training$cutoff_utc, context$kickoff_utc)
+  context$rating <- phase19_replay_club_ratings(
+    context$training, context$current, context$parameters,
+    cutoff_utc = context$training$cutoff_utc
+  )
+  err <- expect_error(goal_model_test_fixtures(context), class = "phase19_club_rating_error")
+  expect_identical(err$reason_code, "invalid_time")
+})
 
 test_that("club_elo_nb fits strict prior club evidence and emits a complete G=40 grid", {
   context <- goal_model_test_context()
@@ -232,7 +248,7 @@ test_that("club goal authority rejects domain, rating, feature, and grid attacks
   expect_error(
     phase19_fit_club_goal_model(
       national, context$training, context$rating, context$protocol,
-      "2025-06-01T18:00:00Z"
+      context$kickoff_utc
     ),
     class = "phase19_club_goal_model_error"
   )
@@ -341,7 +357,7 @@ test_that("all four frozen club roles dispatch with truthful capabilities", {
     dispatched <- phase19_dispatch_club_goal_model(
       goal_model_test_registration(context, model_id),
       context$training, context$rating, context$protocol,
-      "2025-06-01T18:00:00Z", fixtures, declared
+      context$kickoff_utc, fixtures, declared
     )
     fit <- dispatched$fit
     prediction <- dispatched$prediction
@@ -426,7 +442,7 @@ test_that("unavailable enrichment values and candidate formula drift fail before
   expect_error(
     phase19_fit_club_goal_model(
       drifted, context$training, context$rating, context$protocol,
-      "2025-06-01T18:00:00Z"
+      context$kickoff_utc
     ),
     class = "phase19_club_goal_model_error"
   )

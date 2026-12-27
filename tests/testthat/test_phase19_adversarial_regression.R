@@ -258,14 +258,6 @@ phase19_adversarial_stage_release <- function(label) {
   list(root = root, staged = list(release_root = staged_root))
 }
 
-phase19_adversarial_cli <- function(arguments = character()) {
-  script <- file.path(phase19_adversarial_root, "scripts/run_phase19_club_evaluation.R")
-  output <- system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", shQuote(script), vapply(arguments, shQuote, character(1))), stdout = TRUE, stderr = TRUE)
-  status <- attr(output, "status")
-  if (is.null(status)) status <- 0L
-  list(status = as.integer(status), text = paste(output, collapse = "\n"))
-}
-
 phase19_adversarial_byte_map <- function(paths) {
   result <- list()
   for (path in paths) {
@@ -595,28 +587,26 @@ test_that("orchestration stays club-only, blocked, explicit, and non-promotable"
   club <- manifest[grepl("^club_", manifest$name), , drop = FALSE]
   expect_false(any(grepl("phase12_approved_release|national|fifa|worldcup|euro|open_core", club$command, ignore.case = TRUE)))
   phase19_adversarial_hit("P25")
-  protected <- c(file.path(phase19_adversarial_root, "data/club/history_current.json"), file.path(phase19_adversarial_root, "data/club/history_generations"), file.path(phase19_adversarial_root, "data/club/fold_protocol_runtime"), file.path(phase19_adversarial_root, "outputs/releases/club"), file.path(phase19_adversarial_root, "outputs/releases/approved_release.csv"))
-  blocked_path <- file.path(phase19_adversarial_root, "outputs/club_model/blocked/phase19-production-blocked.json")
-  existed <- file.exists(blocked_path)
+  project <- phase19_test_blocked_project()
+  protected_paths <- c("data/club/history_current.json", "data/club/history_generations",
+                       "data/club/fold_protocol_runtime", "data/club/model_protocol",
+                       "outputs/releases/club", "outputs/releases/approved_release.csv")
+  protected <- c(file.path(project, protected_paths),
+                 file.path(phase19_adversarial_root, protected_paths),
+                 file.path(phase19_adversarial_root, "outputs/club_model/production/controller_result.json"))
   before <- phase19_adversarial_byte_map(protected)
-  result <- phase19_adversarial_cli()
+  result <- phase19_test_blocked_cli(project)
   expect_identical(result$status, 0L)
   expect_match(result$text, "status=human_needed", fixed = TRUE)
   expect_match(result$text, "reason_code=no_accepted_club_history", fixed = TRUE)
   expect_identical(phase19_adversarial_byte_map(protected), before)
-  expect_false(file.exists(file.path(phase19_adversarial_root, "outputs/releases/club/approved_release.csv")))
+  expect_false(file.exists(file.path(project, "outputs/releases/club/approved_release.csv")))
   phase19_adversarial_hit("P26")
-  if (!existed && file.exists(blocked_path)) {
-    unlink(blocked_path, force = TRUE)
-    blocked_dir <- dirname(blocked_path)
-    model_dir <- dirname(blocked_dir)
-    if (dir.exists(blocked_dir) && !length(list.files(blocked_dir, all.files = TRUE, no.. = TRUE))) unlink(blocked_dir, recursive = FALSE)
-    if (dir.exists(model_dir) && !length(list.files(model_dir, all.files = TRUE, no.. = TRUE))) unlink(model_dir, recursive = FALSE)
-  }
   fixture <- phase19_test_fixture_root("explicit-root")
   on.exit(unlink(fixture, recursive = TRUE, force = TRUE), add = TRUE)
   production_root <- file.path(phase19_adversarial_root, "outputs/releases/club")
   expect_error(phase19_stage_fixture_club_release(phase19_adversarial_minimal_decision(), phase19_adversarial_minimal_model(), phase19_adversarial_minimal_calibrator(), production_root, release_id = "escalation", history_snapshot = list(snapshot_sha256 = strrep("7", 64L)), current_snapshot = list(snapshot_sha256 = strrep("8", 64L))), class = "phase19_club_release_error")
+  expect_identical(phase19_adversarial_byte_map(protected), before)
   phase19_adversarial_hit("P27")
   phase19_adversarial_hit("P30")
 })

@@ -6,9 +6,9 @@ current_phase: 19
 current_phase_name: independent-club-forecast-authority
 status: blocked
 stopped_at: Approved normalization and production rerun complete. Elo calibration failed and the refit venue baseline was retained.
-last_updated: "2026-11-13T11:18:15Z"
-last_activity: 2026-11-13
-last_activity_desc: Repaired legacy Phase 13 regressions and isolated accepted-root recovery
+last_updated: "2026-12-27T12:40:43Z"
+last_activity: 2026-12-27
+last_activity_desc: CL history regression fixed and all 13 Phase 19 suites verified. EURO qualifying remains fixtures-only.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,14 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus:** Phase 19 — independent club forecast authority
 
 ## Current Position
+
+The [27 December regression checks](operations/cl-history-test-PLAN.md)
+passed 1,040 assertions in 128 cases on the GitHub checkout. The tests
+now cover accepted and blocked history independently. No production
+files changed. The calibration block above describes this checkout's
+older club selector. The separate scheduled publisher supplied the
+current 14-file batch with 36 CL match forecasts, 24 Nations League
+leg forecasts and 192 EURO fixtures with forecasts disabled.
 
 On 13 November the legacy Phase 13 regression repair passed all seven suites:
 82 cases and 852 assertions with zero failures, errors, warnings or skips.

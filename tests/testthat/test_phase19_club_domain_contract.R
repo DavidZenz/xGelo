@@ -7,47 +7,124 @@ phase19_domain_test_root <- normalizePath(
 source(file.path(phase19_domain_test_root, "tests/testthat/helper_phase19_club_fixture.R"),
        local = .GlobalEnv)
 
-test_that("production history and current UCL authority fail closed before side effects", {
+phase19_domain_selector_bytes <- function() {
+  path <- file.path(phase19_domain_test_root, "outputs/releases/club/approved_release.csv")
+  if (file.exists(path)) readBin(path, "raw", n = file.size(path)) else NULL
+}
+
+test_that("unaccepted history and missing current UCL authority block before side effects", {
   phase19_test_load()
   phase19_test_require(c(
     "phase19_load_club_training_snapshot",
     "phase19_load_current_ucl_club_snapshot"
   ))
-  fit_called <- FALSE
-  canary <- tempfile("phase19-production-side-effect-")
-  selector <- file.path(phase19_domain_test_root, "outputs/releases/club/approved_release.csv")
-  selector_before <- file.exists(selector)
-
-  history <- phase19_load_club_training_snapshot(fit_callback = function(snapshot) {
-    fit_called <<- TRUE
+  # Scope the upstream responses to this test. Never change the operator's
+  # pointers or replace the readers used by other tests in this R session.
+  api <- new.env(parent = .GlobalEnv)
+  sys.source(file.path(phase19_domain_test_root, "R/club/model_contract.R"), envir = api)
+  api$phase18_read_club_history_current <- function(...) {
+    list(acceptance_state = "blocked", accepted_generation_id = "")
+  }
+  api$phase18_read_ucl_refresh_current <- function(...) NULL
+  selector_before <- phase19_domain_selector_bytes()
+  calls <- 0L
+  canary <- withr::local_tempfile(pattern = "phase19-production-side-effect-")
+  fit <- function(snapshot) {
+    calls <<- calls + 1L
     file.create(canary)
-  })
+  }
+
+  history <- api$phase19_load_club_training_snapshot(fit_callback = fit)
   expect_s3_class(history, "phase19_club_authority_result")
   expect_identical(history$status, "blocked")
   expect_identical(history$reason_code, "no_accepted_club_history")
   expect_identical(history$authority_mode, "production")
   expect_identical(history$model_domain, "club")
   expect_false(history$fixture_authority)
-  expect_false(fit_called)
+  expect_identical(calls, 0L)
   expect_false(file.exists(canary))
-  expect_identical(file.exists(selector), selector_before)
+  expect_identical(phase19_domain_selector_bytes(), selector_before)
 
-  original_reader <- phase18_read_ucl_refresh_current
-  on.exit(assign("phase18_read_ucl_refresh_current", original_reader, envir = .GlobalEnv), add = TRUE)
-  assign("phase18_read_ucl_refresh_current", function(...) NULL, envir = .GlobalEnv)
-  current <- phase19_load_current_ucl_club_snapshot()
+  # A blocked refresh can retain a previous generation for audit. Its ID
+  # alone must never authorize the new training run.
+  api$phase18_read_club_history_current <- function(...) {
+    list(acceptance_state = "blocked", accepted_generation_id = "prior-generation")
+  }
+  retained <- api$phase19_load_club_training_snapshot(fit_callback = fit)
+  expect_identical(retained$status, "blocked")
+  expect_identical(retained$reason_code, "no_accepted_club_history")
+  expect_identical(calls, 0L)
+  expect_false(file.exists(canary))
+  expect_identical(phase19_domain_selector_bytes(), selector_before)
+
+  api$phase18_read_club_history_current <- function(...) {
+    phase18_history_abort("invalid_history_pointer", "Damaged history pointer")
+  }
+  invalid <- api$phase19_load_club_training_snapshot(fit_callback = fit)
+  expect_identical(invalid$status, "blocked")
+  expect_identical(invalid$reason_code, "invalid_club_history_authority")
+  expect_identical(invalid$upstream_reason, "invalid_history_pointer")
+  expect_identical(calls, 0L)
+  expect_false(file.exists(canary))
+  expect_identical(phase19_domain_selector_bytes(), selector_before)
+
+  current <- api$phase19_load_current_ucl_club_snapshot()
   expect_s3_class(current, "phase19_current_ucl_authority_result")
   expect_identical(current$status, "blocked")
   expect_identical(current$reason_code, "no_accepted_current_ucl")
   expect_identical(current$authority_mode, "production")
   expect_false(current$fixture_authority)
-  expect_identical(file.exists(selector), selector_before)
+  expect_identical(phase19_domain_selector_bytes(), selector_before)
+})
+
+test_that("production training callback follows the verified Phase 18 history pointer", {
+  phase19_test_load()
+  before <- phase19_domain_selector_bytes()
+  # Determine the expected result independently of the loader under test.
+  root <- file.path(phase19_domain_test_root, "data/club")
+  generations <- file.path(root, "history_generations")
+  pointer <- phase18_read_club_history_current(file.path(root, "history_current.json"), generations)
+  calls <- list()
+  history <- phase19_load_club_training_snapshot(fit_callback = function(snapshot) {
+    calls[[length(calls) + 1L]] <<- snapshot
+  })
+
+  expect_s3_class(history, "phase19_club_authority_result")
+  expect_identical(history$authority_mode, "production")
+  expect_identical(history$model_domain, "club")
+  expect_false(history$fixture_authority)
+  if (identical(pointer$acceptance_state, "accepted")) {
+    accepted <- phase18_validate_club_history_corpus(
+      file.path(generations, pointer$accepted_generation_id, "accepted")
+    )
+    expected <- phase18_history_canonical_table(
+      accepted$tables$matches, c("source_id", "source_match_id", "match_id")
+    )
+    expect_true(accepted$accepted_for_training)
+    expect_identical(history$status, "ready")
+    expect_identical(history$reason_code, "")
+    expect_identical(history$accepted_generation_id, pointer$accepted_generation_id)
+    expect_identical(history$pointer_sha256, pointer$pointer_sha256)
+    expect_identical(history$generation_manifest_sha256, pointer$generation_manifest_sha256)
+    expect_identical(history$corpus_manifest_sha256, pointer$accepted_manifest_sha256)
+    expect_identical(history$matches_sha256, accepted$tables$corpus_manifest$matches_sha256)
+    expect_gt(nrow(expected), 0L)
+    expect_identical(history$row_count, nrow(expected))
+    expect_identical(history$matches, expected)
+    expect_identical(history$snapshot_sha256, phase19_training_snapshot_sha256(history))
+    expect_identical(calls, list(history))
+  } else {
+    expect_identical(pointer$acceptance_state, "blocked")
+    expect_identical(history$status, "blocked")
+    expect_identical(history$reason_code, "no_accepted_club_history")
+    expect_length(calls, 0L)
+  }
+  expect_identical(phase19_domain_selector_bytes(), before)
 })
 
 test_that("production current roster preserves separate source and identity pointer bindings", {
   phase19_test_load()
-  selector <- file.path(phase19_domain_test_root, "outputs/releases/club/approved_release.csv")
-  before <- file.exists(selector)
+  before <- phase19_domain_selector_bytes()
   current <- phase19_load_current_ucl_club_snapshot()
   if (identical(current$status, "ready")) {
     expect_silent(phase19_validate_current_ucl_club_snapshot(current, "production"))
@@ -62,7 +139,7 @@ test_that("production current roster preserves separate source and identity poin
   } else {
     expect_identical(current$reason_code, "no_accepted_current_ucl")
   }
-  expect_identical(file.exists(selector), before)
+  expect_identical(phase19_domain_selector_bytes(), before)
 })
 
 test_that("fixture history and current roster use explicit non-promotable authority", {

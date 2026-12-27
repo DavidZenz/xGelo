@@ -332,6 +332,58 @@ phase19_test_write_current_fixture <- function(root, complete = TRUE) {
   invisible(root)
 }
 
+# The no-argument controller and targets write to fixed project paths. Exercise
+# their real entry points in a fresh project that has never accepted history.
+phase19_test_blocked_project <- function(.local_envir = parent.frame()) {
+  project <- withr::local_tempdir(pattern = "phase19-blocked-", .local_envir = .local_envir)
+  input <- phase19_test_fixture_root("unapproved-inputs", accepted_history = FALSE)
+  on.exit(unlink(input, recursive = TRUE, force = TRUE), add = TRUE)
+  for (dir in c(".planning", "data/club/registries", "data/club/production_protocol",
+                "data/competition/accepted", "data/competition/registries")) {
+    dir.create(file.path(project, dir), recursive = TRUE)
+  }
+  for (path in c("R", "_targets.R", "scripts",
+                 "data/club/model_protocol", "data/club/production_protocol/production_recipe_v2.json")) {
+    from <- file.path(phase19_test_root, path)
+    stopifnot(file.copy(from, file.path(project, dirname(path)), recursive = dir.exists(from)))
+  }
+  club <- file.path(project, "data/club")
+  stopifnot(all(file.copy(file.path(input, c("history_current.json", "history_generations")),
+                          club, recursive = TRUE)))
+  history <- phase18_read_club_history_current(
+    file.path(club, "history_current.json"), file.path(club, "history_generations")
+  )
+  stopifnot(identical(history$acceptance_state, "blocked"), !nzchar(history$accepted_generation_id))
+
+  # Supply the graph's file inputs from the synthetic roster. Its fixture
+  # authority must be rejected, producing a real no-incumbent source pointer.
+  registries <- file.path(input, "club_registries")
+  pointer <- jsonlite::read_json(file.path(registries, "current.json"))
+  files <- file.path(registries, "generations", pointer$generation,
+                     c("clubs.csv", "club_aliases.csv", "club_source_ids.csv"))
+  stopifnot(all(file.copy(files, file.path(club, "registries"))))
+  refresh <- phase18_refresh_ucl_source(
+    file.path(input, "ucl_candidate"),
+    file.path(project, "data/competition/accepted"),
+    file.path(project, "data/competition/registries"),
+    now_utc = "2026-09-20T18:01:00Z"
+  )
+  stopifnot(identical(refresh$status, "blocked"), isTRUE(refresh$recorded),
+            identical(refresh$reason_code, "fixture_non_promotable"))
+  project
+}
+
+phase19_test_blocked_cli <- function(project) {
+  stopifnot(phase19_path_within(normalizePath(project), normalizePath(tempdir())))
+  withr::local_dir(project)
+  output <- system2(file.path(R.home("bin"), "Rscript"),
+                    c("--vanilla", "scripts/run_phase19_club_evaluation.R"),
+                    stdout = TRUE, stderr = TRUE)
+  status <- attr(output, "status")
+  list(status = if (is.null(status)) 0L else as.integer(status),
+       text = paste(output, collapse = "\n"))
+}
+
 phase19_test_tamper_history <- function(root) {
   pointer <- phase18_history_read_pointer_file(file.path(root, "history_current.json"))
   path <- file.path(root, "history_generations", pointer$accepted_generation_id,
