@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 20
 current_phase_name: ucl-rules-state-and-tournament-outcomes
 status: in_progress
-stopped_at: EURO scoring release verified locally. First publication awaits official teams, kickoff times, inspection and live checks.
-last_updated: "2026-12-27T10:35:25Z"
+stopped_at: CL legacy tests repaired. EURO forecasts await complete official fixtures, inspection and live checks.
+last_updated: "2026-12-27T12:21:02Z"
 last_activity: 2026-12-27
-last_activity_desc: The EURO 0–80 release passed all 139 eligible fixtures and private 10,000-draw replays. The 14 deployed files still match the approved batch. Public EURO forecasts remain off.
+last_activity_desc: All 13 CL model suites passed 1,040 assertions. The 14 deployed files match the validated batch. EURO remains fixtures-only.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -27,6 +27,13 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 **Current focus** — Phase 20 reproducibility evidence
 
 ## Current Position
+
+The [27 December CL regression rerun](operations/cl-history-test-PLAN.md)
+verified the accepted history and blocked cases separately. All 13
+Phase 19 suites passed. The wider rerun passed 7,609 assertions across
+78 current and four historical R suites, plus 130 Python tests. The
+independent reader verified all 14 files in the installed batch.
+The model, calibration and publication gates are unchanged.
 
 The [27 December EURO scoring release](operations/euro-g80-PLAN.md)
 uses a separate 0–80 grid, the approved national model and the same

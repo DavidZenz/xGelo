@@ -196,14 +196,18 @@ assertions. These are included in the 5,078 above.
 The three archived calibration checks above account for 465 more assertions
 in their respective environments.
 
-One additional CL test still expects the club history pointer to predate
-acceptance. Its four assertions about missing data fail with today's valid
-history. With the audit-only inputs from
+During this release run, one additional CL test expected the club history
+pointer to predate acceptance. Four assertions about missing data failed
+with the approved history. With the audit-only inputs from
 `76bd7b348ea418097686f899e1242db449c81c87`, all 112 assertions in that
 suite passed. A separate current-data check matched the accepted manifest
 and verified that the club reader passed 16,277 results to its callback
 exactly once. The CL selector did not change. The archived runs do not
 constitute a clean run of every legacy test on today's data.
+
+The [subsequent CL test repair and rerun](cl-history-test-PLAN.md)
+checks the accepted and blocked states separately, with the original
+model and publication checks intact.
 
 ## Live status and first publication
 
