@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 20
 current_phase_name: ucl-rules-state-and-tournament-outcomes
 status: in_progress
-stopped_at: Published the NL bracket and connected the EURO pipeline. First EURO activation awaits verified inputs, model support and inspection.
-last_updated: "2026-12-26T19:58:12Z"
-last_activity: 2026-12-26
-last_activity_desc: All 19 production stages passed. Verified 14 public files and all eight NL paths. EURO forecasts remain off.
+stopped_at: EURO scoring release verified locally. First publication awaits official teams, kickoff times, inspection and live checks.
+last_updated: "2026-12-27T10:35:25Z"
+last_activity: 2026-12-27
+last_activity_desc: The EURO 0–80 release passed all 139 eligible fixtures and private 10,000-draw replays. The 14 deployed files still match the approved batch. Public EURO forecasts remain off.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -28,6 +28,17 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 
 ## Current Position
 
+The [27 December EURO scoring release](operations/euro-g80-PLAN.md)
+uses a separate 0–80 grid, the approved national model and the same
+calibration and publication gates. All eight score-range failures cleared.
+All 139 identified and timed fixtures passed, as did the 10,000-draw
+private rehearsals and the independent three-dashboard read-back.
+The [public EURO page](https://davidzenz.github.io/xGelo/competitions/euro-qualifying/)
+still shows fixtures only. Eight team slots and six UTC times remain
+unresolved. First activation requires complete official inputs, fresh
+checks and inspection of the real candidate. The rehearsal grants no
+authority to publish.
+
 The [26 December release](https://github.com/DavidZenz/xGelo/commit/32a816039be3f17d5de781f69061ab2e9212e43d)
 passed all 19 stages with 10,000 fresh simulations each for NL and CL.
 All 14 public files matched the tested batch. The [Nations League knockout tree](https://davidzenz.github.io/xGelo/competitions/nations-league/#knockout)
@@ -35,11 +46,10 @@ passed desktop and mobile checks of all eight routes and 32 displayed chances.
 The EURO reader verified one settled NL rank per team for all 54 teams.
 The [EURO refresh](../docs/NON_WC_OPERATIONS.md#euro-qualifying) now checks the official
 draw, ratings, group results, play-offs and qualification totals in isolation.
-The [live check](operations/nl-tree-euro-forecasts-PLAN.md#live-euro-activation-status)
-found eight unresolved places and six missing UTC kickoffs. With the new ratings,
-eight of 139 identified and timed fixtures exceeded the approved score limit.
-The first complete real candidate still requires the existing human inspection.
-Keep EURO predictions off while these checks are pending. The 10,000-draw offline
+The [26 December check](operations/nl-tree-euro-forecasts-PLAN.md#live-euro-activation-status)
+found eight unresolved places and six missing UTC kickoffs. At that time
+eight of 139 identified and timed fixtures exceeded the 0–40 score limit.
+EURO predictions stayed off. The 10,000-draw offline
 rehearsal passed both fresh-process replays, independent publication validation
 and browser checks for every test forecast. Its synthetic inputs were discarded.
 
