@@ -58,6 +58,25 @@ test_that("CL namespace does not inherit poisoned national or global helpers", {
   expect_identical(getwd(), before)
 })
 
+test_that("CL rank export binds the full run without changing simulation evidence", {
+  env <- new.env(parent = baseenv())
+  sys.source(file.path(runtime_test_root, "R/competition/ucl_production_runtime.R"), env)
+  id <- paste0("ucl-full-", strrep("2", 32))
+  inputs <- data.frame(iteration = c(1L,1L,2L,2L), club_id = c("b","a","b","a"),
+                       rank = c(1L,2L,2L,1L), run_id = strrep("a",64))
+  final <- inputs[4:1,]
+  final$run_id <- id
+  exported <- env$.ucl_export_rank_rows(inputs, final, id)
+  expect_identical(exported, transform(inputs, run_id = id))
+  expect_true(all(inputs$run_id == strrep("a",64)))
+  expect_error(env$.ucl_export_rank_rows(inputs, transform(final, rank = rev(club_id)), id))
+  expect_error(env$.ucl_export_rank_rows(inputs, final[-1,], id))
+  expect_error(env$.ucl_export_rank_rows(inputs, inputs, id))
+  expect_error(env$.ucl_export_rank_rows(inputs, transform(final, club_id = "a"), id))
+  inputs$run_id[2] <- "other"
+  expect_error(env$.ucl_export_rank_rows(inputs, final, id))
+})
+
 test_that("CL facade validates scalar controls and restores cwd after errors", {
   env <- new.env(parent = baseenv())
   sys.source(file.path(runtime_test_root, "R/competition/ucl_production_runtime.R"), env)

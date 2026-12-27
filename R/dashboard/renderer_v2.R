@@ -262,7 +262,9 @@ phase21_ledger_head <- function() {
 phase21_decorate_legacy_html <- function(html, metadata, registry = phase21_default_edition_registry()) {
   html <- sub('</head>', paste0(phase21_ledger_head(), '</head>'), html, fixed = TRUE)
   html <- sub('<body>', paste0('<body>', phase21_ledger_topbar(metadata, registry)), html, fixed = TRUE)
-  sub('</body>', paste0(phase21_freshness_script(metadata), '</body>'), html, fixed = TRUE)
+  extra <- if (identical(metadata$edition_id, "uefa_nations_league_2026_27") &&
+               grepl('id="dashboard-data"', html, fixed = TRUE)) phase21_national_interface("nl") else ""
+  sub('</body>', paste0(phase21_freshness_script(metadata), extra, '</body>'), html, fixed = TRUE)
 }
 
 phase21_ledger_kpis <- function(metadata, state) {
@@ -286,6 +288,84 @@ phase21_render_section_panel <- function(section, route) {
   paste0('<section id="', phase21_html_escape(section$id), '" class="dashboard-section" data-status="', phase21_html_escape(section$status), '">',
          '<div class="section-heading"><h2>', phase21_html_escape(section$label), '</h2><span class="status-badge status-', phase21_html_escape(section$status), '" role="status">', phase21_html_escape(section_status), '</span></div>',
          reason, if (!length(section$rows) && nzchar(section$reason %||% "")) "" else phase21_render_table(section), legend, '</section>')
+}
+
+# Embed the CL assets at render time. The publication inventory stays fixed and
+# the original HTML tables remain usable when JavaScript is unavailable.
+.cl_asset_dir <- local({
+  paths <- c("R/dashboard/cl", "../../R/dashboard/cl")
+  for (frame in rev(sys.frames())) for (key in c("ofile", "file")) {
+    if (!base::exists(key, frame, inherits = FALSE)) next
+    path <- get(key, frame, inherits = FALSE)
+    if (is.character(path) && length(path) == 1L && !is.na(path) &&
+        basename(path) == "renderer_v2.R") paths <- c(file.path(dirname(path), "cl"), paths)
+  }
+  paths <- paths[dir.exists(paths)]
+  if (length(paths)) normalizePath(paths[[1L]]) else NULL
+})
+
+# Share the CL stylesheet while keeping both national pages self-contained.
+# Only the presentation catalog is added here. The original dashboard-data
+# script remains the sole source of results, scheduled games and forecasts.
+phase21_national_interface <- function(competition, active = FALSE) {
+  stopifnot(competition %in% c("nl", "euro"))
+  root <- file.path(dirname(.cl_asset_dir), "national")
+  read <- function(name) paste(readLines(file.path(root, name), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  image <- function(name, type) {
+    path <- file.path(root, name)
+    paste0("data:image/", type, ";base64,",
+      gsub("[[:space:]]", "", jsonlite::base64_enc(readBin(path, "raw", n = file.size(path)))))
+  }
+  teams <- jsonlite::fromJSON(read("teams.json"), simplifyVector = FALSE)
+  teams <- lapply(teams, function(team) {
+    stopifnot(grepl("^[a-z]{2}(-[a-z]{3})?$", team$flag))
+    team$flag <- image(paste0("flags/", team$flag, ".png"), "png")
+    team
+  })
+  catalog <- list(teams = teams, license = read("flags/LICENSE"))
+  if (competition == "nl") {
+    # Use the same draw as the stage capture. The browser binds every feeder
+    # to the published pair and both legs before drawing any connections.
+    draw <- file.path(dirname(dirname(dirname(.cl_asset_dir))),
+      "data/competition/rules/nl_2026_27_semifinal_draw.csv")
+    if (file.exists(draw)) {
+      catalog$semifinal_draw <- utils::read.csv(draw, colClasses = "character",
+        stringsAsFactors = FALSE)[c("semifinal_slot", "first_leg_fixture_id", "home_team_id", "away_team_id")]
+    }
+  }
+  theme <- gsub("cl-ready", "national-ready", read("../cl/dashboard.css"), fixed = TRUE)
+  theme <- gsub("#cl-app", "#national-app", theme, fixed = TRUE)
+  paste0('<div id="national-app" hidden></div><style>body.national-ready{--stadium:url("',
+    image(paste0(competition, ".webp"), "webp"), '")}', theme, '\n', read("dashboard.css"),
+    if (competition == "euro" && active) read("euro_active.css") else "", '</style>',
+    '<script type="application/json" id="national-catalog">',
+    phase21_json_script_escape(jsonlite::toJSON(catalog, auto_unbox = TRUE)), '</script>',
+    '<script>(() => {\n"use strict";\n', read("dashboard.js"), '\n', read(if (competition == "euro" && active) "euro_active.js" else paste0(competition, ".js")),
+    '\nstart();\n})();</script>')
+}
+
+phase21_cl_interface <- function(metadata) {
+  file <- function(name) file.path(.cl_asset_dir, name)
+  read <- function(name) paste(readLines(file(name), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  image <- function(name, type) paste0("data:image/", type, ";base64,",
+    gsub("[[:space:]]", "", jsonlite::base64_enc(readBin(file(name), "raw", n = file.size(file(name))))))
+  catalog <- jsonlite::fromJSON(read("clubs.json"), simplifyVector = FALSE)
+  same_model <- all(vapply(c("model_release_id","model_sha256","calibrator_sha256"),
+    function(key) identical(metadata[[key]], catalog[[key]]), logical(1)))
+  catalog$clubs <- lapply(catalog$clubs, function(club) {
+    stopifnot(grepl("^club_fd_[0-9]+$", club$id))
+    crest <- paste0("crests/", sub("^club_fd_", "", club$id), ".png")
+    club$crest <- if (file.exists(file(crest))) image(crest, "png") else NULL
+    if (!same_model || !isTRUE(metadata$production_eligible)) club$elo <- NULL
+    if (!same_model || !isTRUE(metadata$production_eligible) ||
+        !identical(metadata$tournament_status, "available")) club$wins <- NULL
+    club
+  })
+  data <- phase21_json_script_escape(jsonlite::toJSON(catalog, auto_unbox = TRUE))
+  paste0('<div id="cl-app" hidden></div><style>body.cl-ready{--stadium:url("',
+    image("stadium.webp", "webp"), '")}', read("dashboard.css"), '</style>',
+    '<script type="application/json" id="cl-catalog">', data, '</script><script>',
+    read("dashboard.js"), '</script>')
 }
 
 phase21_render_dashboard <- function(payload, route = NULL) {
@@ -314,7 +394,10 @@ phase21_render_dashboard <- function(payload, route = NULL) {
          phase21_ledger_kpis(payload$metadata, state),
          '<details class="source-details"><summary>How we calculate this: source, model and refresh details</summary>', phase21_render_metadata(payload$metadata), '<p class="credits">', phase21_html_escape(paste(unlist(payload$credits), collapse = " · ")), '</p></details></header>',
          '<nav aria-label="Dashboard sections">', paste(nav, collapse = ""), '</nav>', paste(panels[ready], collapse = ""), pending,
-         '<script type="application/json" id="dashboard-payload">', json, '</script>', phase21_freshness_script(payload$metadata), '</main></body></html>')
+         '<script type="application/json" id="dashboard-payload">', json, '</script>', phase21_freshness_script(payload$metadata), '</main>',
+         if (identical(route, "champions-league") && identical(payload$edition_id, "ucl_2026_27") &&
+             length(payload$sections$standings$rows)) phase21_cl_interface(payload$metadata) else "",
+         '</body></html>')
 }
 
 phase21_render_route_html <- phase21_render_dashboard

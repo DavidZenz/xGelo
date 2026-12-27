@@ -40,7 +40,7 @@
   for (i in seq_len(nrow(rows))) {
     raw <- as.numeric(rows[i, c("raw_p_home", "raw_p_draw", "raw_p_away")])
     primary <- if (identical(expected$probability_view, "calibrated_1x2"))
-      phase19_club_temperature_transform(raw, release$calibrator$temperature) else raw
+      phase19_live_calibrate(raw, release$calibrator$temperature, release$bands) else raw
     if (any(abs(primary - as.numeric(rows[i, c("p_home", "p_draw", "p_away")])) > 1e-10))
       stop("Live bridge probabilities differ from the approved probability view", call. = FALSE)
   }

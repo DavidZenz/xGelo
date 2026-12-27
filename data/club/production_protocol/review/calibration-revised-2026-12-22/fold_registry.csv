@@ -1,0 +1,9 @@
+"fold_id","fold_family","assessment_competition_id","held_out_competition_id","training_cutoff_exclusive","selection_start","assessment_start_utc","fit","temperature","selection","assessment","excluded_at_fit_split","excluded_at_selection_split"
+"revised__rolling_origin_league_season__czech-republic__2026-27","rolling_origin_league_season","czech-republic","","2025-05-10T00:00:00Z","2025-12-02T00:00:00Z","2026-07-31T00:00:00Z",12267,1355,1652,63,704,298
+"revised__heldout_league_transport__czech-republic__2026-27","heldout_league_transport","czech-republic","czech-republic","2025-05-17T00:00:00Z","2025-12-08T00:00:00Z","2026-07-31T00:00:00Z",11815,1214,1572,63,765,370
+"revised__rolling_origin_league_season__england__2026-27","rolling_origin_league_season","england","","2025-05-10T00:00:00Z","2025-12-02T00:00:00Z","2026-10-17T00:00:00Z",12267,1355,1653,99,704,298
+"revised__heldout_league_transport__england__2026-27","heldout_league_transport","england","england","2025-05-10T00:00:00Z","2025-11-30T00:00:00Z","2026-10-17T00:00:00Z",10778,1215,1432,99,703,249
+"revised__rolling_origin_league_season__germany__2026-27","rolling_origin_league_season","germany","","2025-05-10T00:00:00Z","2025-12-02T00:00:00Z","2026-10-09T00:00:00Z",12267,1355,1653,90,704,298
+"revised__heldout_league_transport__germany__2026-27","heldout_league_transport","germany","germany","2025-05-10T00:00:00Z","2025-11-30T00:00:00Z","2026-10-09T00:00:00Z",11062,1248,1486,90,703,249
+"revised__rolling_origin_league_season__netherlands__2026-27","rolling_origin_league_season","netherlands","","2025-05-10T00:00:00Z","2025-12-02T00:00:00Z","2026-10-09T00:00:00Z",12267,1355,1653,88,704,298
+"revised__heldout_league_transport__netherlands__2026-27","heldout_league_transport","netherlands","netherlands","2025-05-03T00:00:00Z","2025-11-28T00:00:00Z","2026-10-09T00:00:00Z",11520,1330,1537,88,750,223

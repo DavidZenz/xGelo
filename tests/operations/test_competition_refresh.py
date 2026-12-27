@@ -1,5 +1,6 @@
 """Independent operational failures; no provider requests or public mutations."""
 import contextlib
+import csv
 import datetime as dt
 import importlib.util
 import json
@@ -19,6 +20,20 @@ from test_refresh_review import review_batch, seal_review_batch
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_workspace_preserves_tournament_review_tests(self):
+        manifest = ROOT/"data/competition/rules/reviews/ucl-forecast-policy-v1/review_manifest.csv"
+        with manifest.open() as stream:
+            paths = [r["artifact_path"] for r in csv.DictReader(stream)
+                     if r["artifact_path"].startswith("tests/")]
+        self.assertEqual(len(paths), 4)
+        destination = self.root/"snapshot"
+        for path in paths:
+            (self.root/path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root/path).write_bytes((ROOT/path).read_bytes())
+        refresh.copy_workspace(self.root, destination)
+        for path in paths:
+            self.assertEqual((destination/path).read_bytes(), (ROOT/path).read_bytes())
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

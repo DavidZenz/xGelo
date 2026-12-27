@@ -47,14 +47,14 @@ test_that("the adversarial contract closes the exact EDGE-01 through EDGE-19 inv
 })
 
 test_that("the target graph and ten-file output registry are exact", {
+  expect_identical(phase20_expected_target_graph_version, "ucl-fixed-target-graph-v2")
   expect_identical(phase20_expected_target_names, c(
-    "ucl20_accepted_source", "ucl20_rules_evidence", "ucl20_state",
-    "ucl20_forecast_ledger", "ucl20_league_simulation",
-    "ucl20_knockout_paths", "ucl20_stage_events",
-    "ucl20_outcome_candidate", "ucl20_outcome_manifest",
-    "ucl20_build_status"
+    "ucl20_input_inventory", "ucl20_input_files", "ucl20_information_cutoff", "ucl20_execution",
+    "ucl20_accepted_source", "ucl20_rules_evidence", "ucl20_state", "ucl20_forecast_ledger",
+    "ucl20_league_simulation", "ucl20_knockout_paths", "ucl20_stage_events",
+    "ucl20_outcome_candidate", "ucl20_outcome_manifest", "ucl20_build_status"
   ))
-  expect_identical(dim(phase20_expected_target_edges), c(15L, 2L))
+  expect_identical(dim(phase20_expected_target_edges), c(14L, 2L))
   expect_true(all(nzchar(phase20_expected_target_edges)))
   expect_false(any(grepl("\\*", phase20_expected_target_edges)))
 

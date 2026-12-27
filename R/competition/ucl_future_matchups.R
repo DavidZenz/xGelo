@@ -149,7 +149,9 @@ ucl_future_forecast_matchup <- function(context, home_club_id, away_club_id, slo
   # The accepted calibrator was fitted for 90 minutes, never for extra time.
   view <- if (minutes == 90L) context$primary_probability_view else "raw_1x2"
   primary <- raw_1x2
-  if (identical(view, "calibrated_1x2")) {
+  if (identical(view, "calibrated_1x2") && !context$fixture_authority) {
+    primary <- phase19_live_calibrate(primary, context$temperature, .ucl_future_runtime(context)$bands)
+  } else if (identical(view, "calibrated_1x2")) {
     z <- log(pmax(primary, 1e-15)) / context$temperature
     primary <- exp(z-max(z)); primary <- primary/sum(primary)
   }
@@ -194,6 +196,7 @@ ucl_future_policy_status <- function() {
       "R/competition/ucl_joint_score_view.R",
       "R/competition/ucl_live_bridge.R",
       "R/competition/ucl_live_outcomes.R",
+      "R/competition/ucl_live_outcome_reader.R",
       "R/competition/uefa_champions_league_outcomes.R",
       "R/competition/uefa_champions_league_simulation.R",
       "data/competition/rules/reviews/ucl-forecast-policy-v1/POLICY.md",
@@ -279,13 +282,16 @@ ucl_future_production_context <- function(information_cutoff_utc) {
     source_available <- as.character(source$accepted$bundle$created_at_utc[[1L]])
     age <- cutoff - .ucl_future_time(source_available)
     if (!is.finite(age) || age < 0 || age > 48*3600) return(.ucl_future_block("current_source_not_available_or_stale"))
-    training <- phase19_load_club_training_snapshot(); roster <- phase19_load_current_ucl_club_snapshot()
+    training <- if (is.null(release$bands)) phase19_load_club_training_snapshot() else release$training
+    roster <- phase19_load_current_ucl_club_snapshot()
     if (!identical(training$status, "ready") || !identical(roster$status, "ready") ||
         !identical(as.character(roster$bundle_sha256), as.character(source$accepted$bundle$bundle_sha256[[1L]]))) return(.ucl_future_block("current_club_inputs_unavailable"))
     parameters <- release$rating_parameters
     runtime <- phase19_live_club_rating_runtime()
-    replay <- runtime$phase19_replay_club_ratings(training, roster, parameters, min(information_cutoff_utc, as.character(training$cutoff_utc)))
-    runtime$phase19_validate_club_rating_replay(replay, training, roster)
+    if (is.null(release$bands)) {
+      replay <- runtime$phase19_replay_club_ratings(training, roster, parameters, min(information_cutoff_utc, as.character(training$cutoff_utc)))
+      runtime$phase19_validate_club_rating_replay(replay, training, roster)
+    } else replay <- phase19_revised_live_ratings(release, roster)
     if (!identical(replay$status, "ready")) return(.ucl_future_block("current_roster_history_incomplete"))
     state <- replay$state
     current_ratings <- .ucl_future_current_roster_ratings(state, roster)
@@ -309,7 +315,8 @@ ucl_future_production_context <- function(information_cutoff_utc) {
       release$calibrator$temperature, release$model_contract$primary_probability_view, information_cutoff_utc, source_available,
       lineage, "production", rating_at, draw_settings$future_tie_policy, coefficient_inputs$values)
     context$.authority_token <- .ucl_future_authority$token
-    assign(context$context_sha256,list(cache=new.env(parent=emptyenv()),rating_at=rating_at),envir=.ucl_future_authority$contexts)
+    assign(context$context_sha256,list(cache=new.env(parent=emptyenv()),rating_at=rating_at,
+      bands=release$bands),envir=.ucl_future_authority$contexts)
     context$status <- "ready"; context$production_eligible <- TRUE
     context
   }, error = function(e) .ucl_future_block(if (!is.null(e$reason_code)) e$reason_code else "future_context_resolution_failed"))

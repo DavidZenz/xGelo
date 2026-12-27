@@ -83,7 +83,17 @@ class PublisherProofTests(unittest.TestCase):
             refresh.publish_pages(self.root, self.run)
 
     def test_real_push_changes_only_competitions_and_preserves_dirty_operator(self):
-        self.publish()
+        def check_checkout(phase, args, **kwargs):
+            result = self.no_fixture_authority(phase, args, **kwargs)
+            if phase == "publisher_checkout":
+                checkout = kwargs["cwd"]
+                self.assertTrue((checkout/refresh.PUBLIC/"nations-league/index.html").is_file())
+                for relative in ("R/unrelated.R", "docs/wc2026/index.html"):
+                    self.assertFalse((checkout/relative).exists())
+                    self.assertEqual(git(checkout, "rev-parse", ":"+relative),
+                                     git(self.remote, "rev-parse", self.original_head+":"+relative))
+            return result
+        self.publish(check_checkout)
         head = git(self.remote, "rev-parse", "master")
         changed = git(self.remote, "diff", "--name-only", self.original_head, head).splitlines()
         self.assertTrue(changed)

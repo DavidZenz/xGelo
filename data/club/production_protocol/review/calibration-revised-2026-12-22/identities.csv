@@ -1,0 +1,73 @@
+competition,source_id,source_name,reference_name,proposed_club_id,evidence
+czech-republic,name:1.FC Slovácko,1.FC Slovácko,1. FC Slovácko,club_cze_slov_acko,historical_roster
+czech-republic,name:Artis Brno,Artis Brno,Artis Brno,club_cze_artis_brno,new_club
+czech-republic,name:Baník Ostrava,Baník Ostrava,Baník Ostrava,club_cze_ban_ik_ostrava,historical_roster
+czech-republic,name:Bohemians 1905,Bohemians 1905,Bohemians Praha 1905,club_cze_bohemians_praha,historical_roster
+czech-republic,name:FC Fastav Zlín,FC Fastav Zlín,FC Zlín,club_cze_zl_in,historical_roster
+czech-republic,name:FK Jablonec,FK Jablonec,FK Jablonec,club_cze_jablonec,historical_roster
+czech-republic,name:FK Mlada Boleslav,FK Mlada Boleslav,FK Mladá Boleslav,club_cze_mlad_a_boleslav,historical_roster
+czech-republic,name:FK Pardubice,FK Pardubice,FK Pardubice,club_cze_pardubice,historical_roster
+czech-republic,name:FK Teplice,FK Teplice,FK Teplice,club_cze_teplice,historical_roster
+czech-republic,name:Hradec Kralove,Hradec Kralove,FC Hradec Králové,club_cze_hradec_kr_alov_e,historical_roster
+czech-republic,name:Sigma Olomouc,Sigma Olomouc,Sigma Olomouc,club_cze_sigma_olomouc,historical_roster
+czech-republic,name:Slavia Praha,Slavia Praha,Slavia Praha,club_fd_930,historical_roster
+czech-republic,name:Slovan Liberec,Slovan Liberec,Slovan Liberec,club_cze_slovan_liberec,historical_roster
+czech-republic,name:Sparta Praha,Sparta Praha,AC Sparta Praha,club_cze_sparta_praha,historical_roster
+czech-republic,name:Viktoria Plzeň,Viktoria Plzeň,Viktoria Plzeň,club_cze_viktoria_plzen,historical_roster
+czech-republic,name:Zbrojovka Brno,Zbrojovka Brno,Zbrojovka Brno,club_cze_zbrojovka_brno,new_club
+england,364,Chelsea FC,Chelsea FC,club_eng_chelsea,previous_forward_roster
+england,370,FC Liverpool,Liverpool FC,club_fd_64,previous_forward_roster
+england,438,Aston Villa,Aston Villa FC,club_fd_58,previous_forward_roster
+england,452,Tottenham Hotspur FC,Tottenham Hotspur FC,club_eng_tottenham_hotspur,previous_forward_roster
+england,541,Everton FC,Everton FC,club_eng_everton,previous_forward_roster
+england,549,Fulham FC,Fulham FC,club_eng_fulham,previous_forward_roster
+england,1075,Newcastle United FC,Newcastle United FC,club_eng_newcastle_united,previous_forward_roster
+england,2489,Crystal Palace FC,Crystal Palace FC,club_eng_crystal_palace,previous_forward_roster
+england,2556,Manchester United FC,Manchester United FC,club_fd_66,previous_forward_roster
+england,2617,FC Arsenal,Arsenal FC,club_fd_57,previous_forward_roster
+england,2942,AFC Bournemouth,AFC Bournemouth,club_eng_bournemouth,previous_forward_roster
+england,4244,Manchester City,Manchester City FC,club_fd_65,previous_forward_roster
+england,5967,Brentford F.C.,Brentford FC,club_eng_brentford,previous_forward_roster
+england,8790,Brighton & Hove Albion,Brighton & Hove Albion FC,club_eng_brighton_hove_albion,previous_forward_roster
+england,8791,Hull City,Hull City AFC,club_eng_hull_city_afc,previous_forward_roster
+england,8792,Leeds United,Leeds United FC,club_eng_leeds_united,previous_forward_roster
+england,8793,Nottingham Forest,Nottingham Forest FC,club_eng_nottingham_forest,previous_forward_roster
+england,8794,Sunderland,Sunderland AFC,club_eng_sunderland,previous_forward_roster
+england,8795,Coventry City,Coventry City FC,club_eng_coventry_city,previous_forward_roster
+england,8796,Ipswich Town,Ipswich Town FC,club_eng_ipswich_town,previous_forward_roster
+germany,6,Bayer 04 Leverkusen,Bayer 04 Leverkusen,club_deu_bayer_04_leverkusen,previous_forward_roster
+germany,7,Borussia Dortmund,Borussia Dortmund,club_fd_4,previous_forward_roster
+germany,9,FC Schalke 04,FC Schalke 04,club_deu_schalke_04,previous_forward_roster
+germany,16,VfB Stuttgart,VfB Stuttgart,club_fd_10,previous_forward_roster
+germany,31,SC Paderborn 07,SC Paderborn 07,club_deu_paderborn_07,previous_forward_roster
+germany,40,FC Bayern München,FC Bayern München,club_fd_5,previous_forward_roster
+germany,65,1. FC Köln,1. FC Köln,club_deu_k_oln,previous_forward_roster
+germany,80,1. FC Union Berlin,1. FC Union Berlin,club_deu_union_berlin,previous_forward_roster
+germany,81,1. FSV Mainz 05,1. FSV Mainz 05,club_deu_1_fsv_mainz_05,previous_forward_roster
+germany,87,Borussia Mönchengladbach,Borussia Mönchengladbach,club_deu_borussia_m_onchengladbach,previous_forward_roster
+germany,91,Eintracht Frankfurt,Eintracht Frankfurt,club_deu_eintracht_frankfurt,previous_forward_roster
+germany,95,FC Augsburg,FC Augsburg,club_deu_augsburg,previous_forward_roster
+germany,100,Hamburger SV,Hamburger SV,club_deu_hamburger_sv,previous_forward_roster
+germany,112,SC Freiburg,SC Freiburg,club_deu_freiburg,previous_forward_roster
+germany,134,SV Werder Bremen,SV Werder Bremen,club_deu_sv_werder_bremen,previous_forward_roster
+germany,175,TSG Hoffenheim,TSG 1899 Hoffenheim,club_deu_tsg_1899_hoffenheim,previous_forward_roster
+germany,198,SV 07 Elversberg,SV 07 Elversberg,club_deu_sv_07_elversberg,previous_forward_roster
+germany,1635,RB Leipzig,RB Leipzig,club_fd_721,previous_forward_roster
+netherlands,355,AZ Alkmaar,AZ,club_nld_az,previous_forward_roster
+netherlands,377,Feyenoord Rotterdam,Feyenoord Rotterdam,club_fd_675,previous_forward_roster
+netherlands,1135,AFC Ajax,AFC Ajax,club_nld_ajax,previous_forward_roster
+netherlands,1279,SC Cambuur,SC Cambuur-Leeuwarden,club_nld_cambuur_leeuwarden,previous_forward_roster
+netherlands,1769,Excelsior Rotterdam,SBV Excelsior,club_nld_sbv_excelsior,previous_forward_roster
+netherlands,8979,ADO Den Haag,ADO Den Haag,club_nld_ado_den_haag,previous_forward_roster
+netherlands,8980,Fortuna Sittard,Fortuna Sittard,club_nld_fortuna_sittard,previous_forward_roster
+netherlands,8981,Go Ahead Eagles,Go Ahead Eagles,club_nld_go_ahead_eagles,previous_forward_roster
+netherlands,8983,FC Groningen,FC Groningen,club_nld_groningen,previous_forward_roster
+netherlands,8984,SC Heerenveen,SC Heerenveen,club_nld_heerenveen,previous_forward_roster
+netherlands,8985,NEC Nijmegen,NEC,club_nld_nec,previous_forward_roster
+netherlands,8986,PEC Zwolle,PEC Zwolle,club_nld_pec_zwolle,previous_forward_roster
+netherlands,8987,PSV Eindhoven,PSV,club_fd_674,previous_forward_roster
+netherlands,8988,Sparta Rotterdam,Sparta Rotterdam,club_nld_sparta_rotterdam,previous_forward_roster
+netherlands,8989,SC Telstar,Telstar 1963,club_nld_telstar,previous_forward_roster
+netherlands,8990,FC Twente Enschede,FC Twente '65,club_nld_twente_65,previous_forward_roster
+netherlands,8991,FC Utrecht,FC Utrecht,club_nld_utrecht,previous_forward_roster
+netherlands,8992,Willem II,Willem II Tilburg,club_nld_willem_ii_tilburg,previous_forward_roster

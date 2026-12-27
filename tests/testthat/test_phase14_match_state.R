@@ -317,6 +317,66 @@ phase14_match_state_test_identity_map <- function() {
   )
 }
 
+test_that("UEFA group imports require a verified source row and consistent regulation evidence", {
+  make_rows <- function(edition, artifact) {
+    teams <- phase14_match_state_test_identity_map()
+    teams$uefa_source_team_id <- c("101", "202")
+    source <- data.frame(
+      source_fixture_id = as.character(1011:1014), source_group_id = "2013523", group_id = "2013523",
+      home_uefa_source_team_id = "101", away_uefa_source_team_id = "202",
+      home_display_name = "Team A", away_display_name = "Team B",
+      status = c(rep("FINISHED", 3L), "UPCOMING"), kickoff_confirmed = TRUE,
+      scheduled_at_utc = "2027-03-29T16:00:00Z", confirmed_kickoff_at_utc = "2027-03-29T16:00:00Z"
+    )
+    fixtures <- phase13_normalize_fixture_rows(
+      source, identity_map = teams, edition_id = edition,
+      source_artifact_id = paste0(artifact, "-fixtures"), schema_version = "phase14-normalized-fixture-v2"
+    )
+    home <- c(2L, 0L, 1L, NA_integer_)
+    away <- c(1L, 1L, 1L, NA_integer_)
+    results <- data.frame(
+      source_fixture_id = source$source_fixture_id, status = source$status,
+      match_status = c(rep("completed", 3L), "scheduled"), completion_method = "not_applicable",
+      home_goals = home, away_goals = away, regulation_home_goals = home, regulation_away_goals = away,
+      final_home_goals = home, final_away_goals = away, winner_team_id = c("101", "202", NA, NA),
+      evidence_completed_at_utc = c(rep("2027-03-29T17:56:24.441Z", 3L), NA),
+      counts_for_standings = !is.na(home), counts_for_form = !is.na(home)
+    )
+    phase13_normalize_accepted_result_rows(
+      results, normalized_fixtures = fixtures, edition_id = edition,
+      source_artifact_id = paste0(artifact, "-results"), schema_version = "phase14-normalized-result-v2"
+    )
+  }
+  collect <- function(x) phase14_canonical_match_collect_inputs(accepted_results = x)
+  euro <- make_rows("uefa_euro_2028_qualifying", "uefa_euro_2028_qualifying-official-v1")
+  nl <- make_rows("uefa_nations_league_2026_27", "nl-2026-27-official-uefa-v2")
+  for (input in list(nl, euro)) {
+    output <- collect(input)
+    expect_identical(output$.completion_method, c(rep("regulation", 3L), "not_applicable"))
+    expect_identical(output$.winner_team_id, c("team-a", "team-b", NA, NA))
+    expect_identical(output$.source_row_sha256, input$row_sha256)
+    expect_identical(input$row_sha256, phase13_row_sha256(input))
+  }
+  other <- make_rows("uefa_euro_2028_qualifying", "unregistered-source")
+  expect_identical(collect(other)$.completion_method, other$completion_method)
+  expect_error(collect(transform(euro, row_sha256 = "stale")), "source hash")
+  expect_error(collect(euro[setdiff(names(euro), "source_group_id")]), "schema")
+  for (bad in list(
+    transform(nl[1, ], winner_team_id = "202"),
+    transform(euro[1, ], winner_team_id = NA_character_),
+    transform(euro[3, ], winner_team_id = "101"),
+    transform(euro[1, ], group_id = "2013524"),
+    transform(nl[1, ], fixture_source_artifact_id = "another-fixture-source"),
+    transform(euro[1, ], evidence_completed_at_utc = NA_character_),
+    transform(nl[1, ], final_home_goals = 3L),
+    transform(euro[1, ], regulation_home_goals = NA_integer_),
+    transform(nl[1, ], shootout_home_goals = 4L, shootout_away_goals = 3L)
+  )) {
+    bad$row_sha256 <- phase13_row_sha256(bad)
+    expect_error(collect(bad), "consistent regulation evidence")
+  }
+})
+
 test_that("accepted match contracts expose explicit versioned v2 schemas", {
   fixture_schema <- phase14_normalized_fixture_schema()
   result_schema <- phase14_normalized_result_schema()

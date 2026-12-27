@@ -1,0 +1,9 @@
+match_id,competition_id,season_id,event_date,kickoff_utc,kickoff_precision,home_club_id,away_club_id,source_sha256,source_match_id,evidence_available_at_utc
+revised_czech-republic_line_000010,czech-republic,2026-27,2026-07-25,,date,club_cze_teplice,club_cze_bohemians_praha,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000010,2026-12-18T17:11:22Z
+revised_czech-republic_line_000013,czech-republic,2026-27,2026-07-25,,date,club_cze_zl_in,club_cze_ban_ik_ostrava,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000013,2026-12-18T17:11:22Z
+revised_czech-republic_line_000015,czech-republic,2026-27,2026-07-25,,date,club_cze_viktoria_plzen,club_cze_slovan_liberec,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000015,2026-12-18T17:11:22Z
+revised_czech-republic_line_000018,czech-republic,2026-27,2026-07-25,,date,club_cze_zbrojovka_brno,club_cze_sparta_praha,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000018,2026-12-18T17:11:22Z
+revised_czech-republic_line_000022,czech-republic,2026-27,2026-07-26,,date,club_fd_930,club_cze_slov_acko,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000022,2026-12-18T17:11:22Z
+revised_czech-republic_line_000025,czech-republic,2026-27,2026-07-26,,date,club_cze_jablonec,club_cze_sigma_olomouc,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000025,2026-12-18T17:11:22Z
+revised_czech-republic_line_000028,czech-republic,2026-27,2026-07-26,,date,club_cze_hradec_kr_alov_e,club_cze_pardubice,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000028,2026-12-18T17:11:22Z
+revised_czech-republic_line_000032,czech-republic,2026-27,2026-07-27,,date,club_cze_artis_brno,club_cze_mlad_a_boleslav,b7f0daec5be37b109d2069354a1d48c84e012372ac8caff9dd7dc98340477c51,line_000032,2026-12-18T17:11:22Z

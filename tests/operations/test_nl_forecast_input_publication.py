@@ -82,7 +82,7 @@ class NlForecastInputPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(refresh.RefreshError, "missing"):
             check(dict(payload, nl_stage_forecasts=[]), self.now)
         with self.assertRaisesRegex(refresh.RefreshError, "future"):
-            check(payload, dt.datetime.fromisoformat(at))
+            check(payload, dt.datetime.fromisoformat(at.replace("Z", "+00:00")))
 
     def test_fresh_feed_and_validated_word_do_not_replace_actual_input_evidence(self):
         for missing in ("forecast_input_contract", "forecast_input_status", "forecast_input_evidence"):

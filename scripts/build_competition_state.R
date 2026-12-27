@@ -261,6 +261,7 @@ phase14_build_competition_state_default_inputs <- function(edition_ids, project_
     })),
     groups = do.call(rbind, lapply(edition_ids, function(id) {
       value <- phase14_build_competition_state_load_resource(project_root, id, "groups")
+      if (identical(id, "uefa_euro_2028_qualifying")) value <- euro_activation_groups(value)
       if (is.null(value)) data.frame(stringsAsFactors = FALSE, check.names = FALSE) else value
     })),
     standings = do.call(rbind, lapply(edition_ids, function(id) {

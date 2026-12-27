@@ -1477,7 +1477,28 @@ test_that("simulation|handoff|interim_adapter|registered_phase15|ranking_stage|r
   expect_true(isTRUE(registered$registered))
   expect_true(file.exists(registered$projected_rankings_path))
   expect_true(file.exists(registered$manifest_path))
-  rejected <- uefa_euro_normalize_nl_interim_projection(registered)
+  # Older registered captures contained only final-stage projections.
+  # Settled groups now supply a separate, deterministic interim ranking.
+  interim <- subset(registered$projected_rankings, ranking_scope == "interim_overall")
+  current <- uefa_euro_normalize_nl_interim_projection(registered)
+  if (nrow(interim) && all(interim$ranking_stage == "interim_overall")) {
+    expect_true(is.data.frame(current))
+    expect_identical(attr(current, "handoff_status"), "resolved")
+    expect_equal(nrow(current), 54L)
+    expect_setequal(current$team_id, interim$team_id)
+    expect_identical(current$interim_overall_rank, 1:54)
+    expect_true(all(current$ranking_status == "ready" & as.numeric(current$probability) == 1))
+    expect_true(all(current$source_manifest_sha256 == registered$manifest_sha256))
+    expect_true(isTRUE(uefa_euro_validate_nl_eligibility_handoff(current)$valid))
+  } else {
+    expect_identical(current$status, "unresolved_external_eligibility")
+    expect_equal(nrow(current$projection), 0L)
+  }
+
+  # Prove final-stage evidence still fails even on a settled capture.
+  wrong <- registered
+  wrong$projected_rankings$ranking_stage <- "final_overall"
+  rejected <- uefa_euro_normalize_nl_interim_projection(wrong)
   expect_identical(rejected$status, "unresolved_external_eligibility")
   expect_equal(nrow(rejected$projection), 0L)
 

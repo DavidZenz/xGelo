@@ -150,7 +150,8 @@ phase14_uefa_nl_validate_response <- function(
     }
     # UEFA appends knockout legs to the same season endpoint. Keep them in the
     # exact source capture for the stage reader, outside the league inventory.
-    if (identical(match$round$mode, "KNOCK_OUT")) {
+    if (identical(match$round$mode, "KNOCK_OUT") ||
+        (identical(match$round$mode, "FINAL") && identical(match$round$metaData$type, "FINAL"))) {
       if (!is.null(match$group) || !identical(as.character(match$round$competitionId), "2014") ||
           !identical(as.character(match$round$seasonYear), "2027")) {
         stop("Official UEFA Nations League knockout round has inconsistent scope", call. = FALSE)
@@ -1101,7 +1102,22 @@ phase15_uefa_nl_validate_stage_capture <- function(
   shootout_away <- phase15_uefa_nl_capture_score(values$penalty_shootout_away_goals, "penalty_shootout_away_goals")
   if (any(xor(is.na(shootout_home), is.na(shootout_away)))) stop("Phase 15 shootout tallies must be supplied as a pair", call. = FALSE)
   shootout <- !is.na(shootout_home) | !is.na(shootout_away)
-  if (any(shootout & (!completed | score_values$final_home_goals != score_values$final_away_goals))) stop("Phase 15 shootout tallies are only valid after a tied completed score", call. = FALSE)
+  # A decisive score on the night can still leave a two-leg tie level.
+  # Require both completed legs and count extra-time goals before penalties.
+  two_leg <- values$stage_id %in% c("league_a_quarter_final","a_b_playoff","b_c_playoff","c_d_playoff")
+  for (i in which(shootout)) {
+    if (!completed[i] || shootout_home[i] == shootout_away[i])
+      stop("Phase 15 shootout requires a completed match and a winner", call. = FALSE)
+    margin <- score_values$final_home_goals[i] - score_values$final_away_goals[i]
+    if (two_leg[i]) {
+      first <- which(leg == 1L & values$stage_id == values$stage_id[i] &
+        values$home_team_id == values$away_team_id[i] & values$away_team_id == values$home_team_id[i])
+      if (leg[i] != 2L || length(first) != 1L || !completed[first] || shootout[first])
+        stop("Phase 15 two-leg shootout requires both completed legs and the return fixture", call. = FALSE)
+      margin <- margin + score_values$final_away_goals[first] - score_values$final_home_goals[first]
+    }
+    if (margin != 0L) stop("Phase 15 shootout tallies require a tied completed score or aggregate", call. = FALSE)
+  }
   if (!is.null(manifest)) {
     manifest_row <- manifest[1L, , drop = FALSE]
     if (any(tolower(as.character(values$raw_sha256)) != tolower(as.character(manifest_row$raw_sha256[[1L]])))) stop("Phase 15 stage capture raw hash lineage mismatch", call. = FALSE)

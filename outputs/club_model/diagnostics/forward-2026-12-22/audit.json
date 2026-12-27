@@ -1,0 +1,38 @@
+{
+  "scope": "experiment_only",
+  "release_authorized": false,
+  "code": {
+    "runner": "813ee18699b6f7a303602e37d3ac44f535ce057ad8032cc5215f5d7c11d2357c",
+    "engine": "43324c7af1c60804f252a80266fef146092d32838b801c4633d34b5cfe652c05",
+    "inventory": "8d51167a698caab6e8eece18729b7549778ffb6dd7e8a74aa9f0b7f33d585cfc",
+    "review": "467ba3c598c29f14f967ebe825939f6f1ba79330655766bd3d7f4d80931555df"
+  },
+  "training": "32d68c27764a7e783425ec8e2547830736f7283a7f5982196278e21afb177aba",
+  "current": "9631fce2db2c0aa9217c8f24371d6aec69263b2990c1e5022623c3275b7c6a0c",
+  "protocol": "34e084ab9e88de48ac26d57477a8d9ad03ca36972eac9245a13ddf8da719f9a2",
+  "fold_hashes": {
+    "forward__rolling_origin_league_season__austria__2026-27": "a38cca172e0fb194fb6f3d8dae929bee07e998a550418300dc12bdbf053b0fe3",
+    "forward__heldout_league_transport__austria__2026-27": "1c321ed813d9fe480c1abdc5dadd987709ee47669171f8b49141ecd92e7567ea",
+    "forward__rolling_origin_league_season__england__2026-27": "64d3f8d0fae2ea083b0c69acb26d9657b501e3da115211bed25152cf76c16a27",
+    "forward__heldout_league_transport__england__2026-27": "d2b477308222aa28e3f205ca97eef02da076c9f8febdc8eaf6a47c34cdcc9245",
+    "forward__rolling_origin_league_season__france__2026-27": "a3075b6cd7372bfe7cc10bd11237c1c8f4e2dbda8851b3999c27fb0ced91a28b",
+    "forward__heldout_league_transport__france__2026-27": "1e3570d73aa3d3ee84817111728ea8c378091fc40ec1fcef2926ce687d4dd724",
+    "forward__rolling_origin_league_season__germany__2026-27": "21dc687233ba7aee17a0e2681701a0cad5c74be88bab25c95810045a6c2c8cae",
+    "forward__heldout_league_transport__germany__2026-27": "f02bbc0e55cbfecd7c9d80d1873e4d4906a7c28aa4996e3fb33e130ebf69764c",
+    "forward__rolling_origin_league_season__greece__2026-27": "09581936ddf11e3174f6867645167e15b53a48055ccb116dd0cff623ae5bc247",
+    "forward__heldout_league_transport__greece__2026-27": "16f57d4e228ae8a1ca027464c66eb6780c5a8173ee8e71f88238300589cbb19d",
+    "forward__rolling_origin_league_season__italy__2026-27": "3bc94e9d3dae96dd010cd19db563ea7c3e35d6c10a0d5dbdad0606b2f948f8cd",
+    "forward__heldout_league_transport__italy__2026-27": "407a2a26c4593042e14acab1a517f54ef5f4490e71b33ab71b4d2ec8cf237650",
+    "forward__rolling_origin_league_season__netherlands__2026-27": "e22bf92d3b84f3c5bd87d6ef5117dc2cbfb349199915edc9d17ecd3301f23bb0",
+    "forward__heldout_league_transport__netherlands__2026-27": "dcafb3c08724d33e00de13e11d010906910c7a813e1004245058ae44211cea44",
+    "forward__rolling_origin_league_season__portugal__2026-27": "f4769220256197011d7cb540170c656f8e3d0b51342438a498602cc8509c3bb2",
+    "forward__heldout_league_transport__portugal__2026-27": "b56f2dcc6c5391b8c168b38800521a8a64a26d31b0e47595a7f2b1021a9d3379",
+    "forward__rolling_origin_league_season__spain__2026-27": "86e1e310642140ddde1ad854d49523c103bc29a8d970eb52e8784890e56214cf",
+    "forward__heldout_league_transport__spain__2026-27": "0bd4991dcfaf0a0ade8a9258e6f20b914bf4296c0b3d1ab205dbfc35b82ca3cb",
+    "forward__rolling_origin_league_season__turkey__2026-27": "3a81efd8d9ae42719e6b24bd41283e232476f5ac78970e6d3406608a102c3747",
+    "forward__heldout_league_transport__turkey__2026-27": "7f2f95838f80fa049faf3bb7b23a396b295420e4be5ef5d00584b49c7d372d04"
+  },
+  "runs": 2,
+  "bootstrap_seed": 1903003,
+  "failed": "fixed_bin_calibration_delta"
+}

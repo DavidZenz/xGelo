@@ -1,0 +1,22 @@
+{
+  "release_id": "club-v2-722003eeacbcc4875c4fc8dd",
+  "evidence_sha256": "3400e860b6ee0ff11d648c66e85d91bf85660b66e72a038bc8fb30c6961a2eb3",
+  "diagnostic_only": true,
+  "promotion_eligible": false,
+  "training_rows": 810,
+  "validation_rows": 1213,
+  "excluded_assessment_overlap": 44,
+  "development_fold": "club__rolling_origin_league_season__austria__2025-26",
+  "proposed": {
+    "cuts": [-0.20928819211851257, 0.29153621094593524],
+    "rates": [
+      [0.2522218884009485, 0.23600923184975411, 0.5117688797492973],
+      [0.37858438277432016, 0.26408995999602308, 0.35732565722965676],
+      [0.59794375905301134, 0.24436625367607745, 0.15768998727091124]
+    ],
+    "temperature": 1.2868157313182838,
+    "continuous": 0.10000000000000001,
+    "diagnostic_only": true,
+    "promotion_eligible": false
+  }
+}

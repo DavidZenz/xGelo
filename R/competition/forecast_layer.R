@@ -71,6 +71,10 @@ phase14_forecast_source_if_missing(
   "R/release/domain_contract.R",
   c("assert_forecast_domain")
 )
+phase14_forecast_source_if_missing(
+  "R/release/euro_release.R",
+  c("euro_score_edition", "euro_bind_score_release", "euro_resolve_approved_release")
+)
 
 # National competition forecasts must never consume a structurally compatible
 # club release.  Legacy national artifacts may not carry a domain field, so
@@ -1375,17 +1379,24 @@ phase14_build_fixture_forecasts <- function(
     predict_fn = predict_registered_baseline,
     generated_at_utc = NULL,
     compact_top_n = 10L,
-    support_max = 40L,
+    support_max = NULL,
     invalid_score_support = c("error", "suppress")) {
   invalid_score_support <- match.arg(invalid_score_support)
   if (!is.data.frame(canonical_matches)) stop("Phase 14 fixture forecasts require a data frame", call. = FALSE)
   if ("case_id" %in% names(canonical_matches) && "expected_status_row_count" %in% names(canonical_matches)) {
     return(phase14_forecast_legacy_cases(canonical_matches))
   }
-  support_max <- as.integer(support_max)
-  if (length(support_max) != 1L || is.na(support_max) || support_max != 40L) {
-    stop("Phase 14 production forecast support_max is fixed at G=40", call. = FALSE)
+  euro <- nrow(canonical_matches) > 0L &&
+    identical(unique(as.character(canonical_matches$edition_id)), euro_score_edition())
+  fixed_support <- if (euro) 80L else 40L
+  if (!is.null(support_max) && (!is.numeric(support_max) || length(support_max) != 1L ||
+      !isTRUE(support_max == fixed_support))) {
+    stop("Phase 14 production forecast support_max is fixed at G=", fixed_support, call. = FALSE)
   }
+  if (euro && identical(invalid_score_support, "suppress")) {
+    stop("EURO does not allow partial score support", call. = FALSE)
+  }
+  support_max <- fixed_support
   compact_top_n <- as.integer(compact_top_n)
   if (length(compact_top_n) != 1L || is.na(compact_top_n) || compact_top_n < 1L || compact_top_n > 10L) {
     stop("Phase 14 compact top-N must be between 1 and 10", call. = FALSE)
@@ -1403,6 +1414,7 @@ phase14_build_fixture_forecasts <- function(
   resolved_error <- NULL
   if (is.null(resolved_release)) {
     selector <- selector_path %||% file.path(trusted_release_root, "approved_release.csv")
+    if (euro) resolve_release_fn <- euro_resolve_approved_release
     resolved_release <- tryCatch(
       phase14_forecast_batch_call(resolve_release_fn, list(selector_path = selector, trusted_release_root = trusted_release_root)),
       error = function(error) {
@@ -1412,6 +1424,13 @@ phase14_build_fixture_forecasts <- function(
     )
   }
   if (!is.null(resolved_release)) phase14_forecast_assert_expected_domain(resolved_release)
+  if (euro && !is.null(resolved_release)) {
+    euro_assert_score_release(resolved_release, euro_score_contract(trusted_release_root), registry_row)
+  } else if (!euro && (identical(resolved_release$edition_id, euro_score_edition()) ||
+      identical(resolved_release$release_identity$release_id, euro_score_id()) ||
+      (!is.null(resolved_release$support_max) && !isTRUE(resolved_release$support_max == 40L)))) {
+    stop("National forecast requires its own approved G=40 release", call. = FALSE)
+  }
   release_reason <- if (!is.null(resolved_error)) phase14_forecast_batch_release_failure_reason(resolved_error) else phase14_forecast_batch_release_contract_reason(resolved_release)
   manifest <- NULL
   manifest_error <- NULL
@@ -1505,9 +1524,8 @@ phase14_build_fixture_forecasts <- function(
     if (!is.list(prediction) || !is.data.frame(prediction$distributions) || !is.data.frame(prediction$predictions)) {
       stop("Phase 14 approved release model prediction output is incomplete", call. = FALSE)
     }
-    # Keep the sealed G=40 support and tolerance. Cross-league hypothetical
-    # pairings may exceed that support; only an explicit caller can request
-    # per-fixture suppression, with no renormalized invalid grid published.
+    # Only NL hypothetical pairings can request per-fixture suppression.
+    # Neither grid may normalize away an excessive omitted tail.
     if (identical(invalid_score_support, "suppress")) {
       tails <- prediction$distributions$raw_tail_mass
       invalid <- !is.finite(tails) | tails < 0 | tails > 1e-10
@@ -1516,21 +1534,22 @@ phase14_build_fixture_forecasts <- function(
       prediction$distributions <- prediction$distributions[!prediction$distributions$score_distribution_id %in% unsupported_ids, , drop = FALSE]
       prediction$predictions <- prediction$predictions[!prediction$predictions$fixture_id %in% unsupported_fixture_ids, , drop = FALSE]
     }
-    if (nrow(prediction$distributions)) validate_benchmark_score_distributions(
-      prediction$distributions,
-      expected_distribution_ids = unique(as.character(prediction$distributions$score_distribution_id)),
-      support_max = support_max
-    )
     expected_prediction_ids <- setdiff(as.character(adapted$fixture_id), unsupported_fixture_ids)
     if (anyDuplicated(as.character(prediction$predictions$fixture_id)) ||
         !setequal(as.character(prediction$predictions$fixture_id), expected_prediction_ids)) {
       stop("Phase 14 forecast prediction output silently dropped or duplicated fixture IDs", call. = FALSE)
     }
     distributions <- prediction$distributions
+    by_id <- split(seq_len(nrow(distributions)), as.character(distributions$score_distribution_id))
+    expected_grids <- if (length(expected_prediction_ids)) paste0(expected_prediction_ids, "__score") else character()
+    if (anyNA(distributions$score_distribution_id) || !setequal(names(by_id), expected_grids)) {
+      stop("Phase 14 forecast prediction output has missing or foreign score grids", call. = FALSE)
+    }
     forecasts <- lapply(which(!as.character(adapted$fixture_id) %in% unsupported_fixture_ids), function(row) {
       fixture_id <- as.character(adapted$fixture_id[[row]])
-      grid <- distributions[as.character(distributions$score_distribution_id) == paste0(fixture_id, "__score"), , drop = FALSE]
-      if (!nrow(grid)) stop("Phase 14 forecast prediction output is missing score grid for fixture: ", fixture_id, call. = FALSE)
+      grid_id <- paste0(fixture_id, "__score")
+      grid <- distributions[by_id[[grid_id]], , drop = FALSE]
+      validate_benchmark_score_distributions(grid, expected_distribution_ids = grid_id, support_max = support_max)
       lineage <- phase14_forecast_batch_lineage_row(
         adapted[row, , drop = FALSE], feature_result, resolved_release, registry, edition_registry,
         forecast_status = "available", suppression_reason = "none", release_calibration_status = "fitted",
@@ -1556,7 +1575,7 @@ phase14_build_fixture_forecasts <- function(
           modal_away_goals = market$modal_away_goals,
           modal_score_probability = market$modal_score_probability,
           score_distribution_id = as.character(grid$score_distribution_id[[1L]]),
-          score_support_min = 0L, score_support_max = 40L,
+          score_support_min = 0L, score_support_max = support_max,
           score_cell_count = nrow(grid), raw_tail_mass = unique(as.numeric(grid$raw_tail_mass))[[1L]],
           top10_scoreline_mass = sum(selected_top10$probability),
           top10_omitted_mass = 1 - sum(selected_top10$probability),
@@ -1582,7 +1601,7 @@ phase14_build_fixture_forecasts <- function(
     forecasts <- if (length(forecasts)) do.call(rbind, forecasts) else data.frame(stringsAsFactors = FALSE)
     top10 <- if (nrow(forecasts)) do.call(rbind, lapply(seq_len(nrow(forecasts)), function(index) {
       fixture_id <- forecasts$fixture_id[[index]]
-      grid <- distributions[as.character(distributions$score_distribution_id) == paste0(fixture_id, "__score"), , drop = FALSE]
+      grid <- distributions[by_id[[paste0(fixture_id, "__score")]], , drop = FALSE]
       phase14_forecast_batch_top10(forecasts[index, , drop = FALSE], grid, compact_top_n)
     })) else data.frame(stringsAsFactors = FALSE)
   } else {

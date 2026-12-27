@@ -1052,6 +1052,9 @@ phase19_validate_club_release <- function(
     if (file.exists(manifest_path) && !nzchar(Sys.readlink(manifest_path))) {
       versioned <- utils::read.csv(manifest_path, stringsAsFactors = FALSE,
         colClasses = "character", check.names = FALSE)
+      if (identical(unique(versioned$schema_version), "phase19-club-release-manifest-v3")) {
+        return(phase19_validate_revised_release(root, load_models))
+      }
       if ("schema_version" %in% names(versioned) && nrow(versioned) &&
           all(versioned$schema_version == "phase19-club-release-manifest-v2")) {
         if (!exists("phase19_validate_club_production_release_v2", mode = "function")) {
@@ -1390,6 +1393,8 @@ phase19_resolve_club_release <- function(
   }
   selector_path <- selector_path %||% file.path(trusted_root, "approved_release.csv")
   selected <- phase19_read_club_selector(selector_path, trusted_root, expected_domain)
+  if (identical(authority_mode,"production") && identical(selected$release_id,phase19_revised_id))
+    return(phase19_resolve_revised_release(selected,validated_preflight))
   preflight <- phase19_validate_club_release(
     selected$release_root, load_models = FALSE, expected_domain = expected_domain,
     expected_authority_mode = authority_mode
@@ -1432,6 +1437,9 @@ phase19_resolve_production_club_release <- function(
       selected <- phase19_read_club_selector(path, trusted_root, "club")
       manifest <- utils::read.csv(selected$release_manifest_path,
         stringsAsFactors = FALSE, colClasses = "character", check.names = FALSE)
+      if (identical(unique(manifest$schema_version), "phase19-club-release-manifest-v3")) {
+        return(phase19_resolve_revised_release(selected, validated_preflight))
+      }
       if ("schema_version" %in% names(manifest) && nrow(manifest) &&
           all(manifest$schema_version == "phase19-club-release-manifest-v2")) {
         if (!exists("phase19_resolve_club_production_v2", mode = "function")) {
@@ -1570,3 +1578,5 @@ phase19_stage_production_club_release <- function(
 }
 
 stage_phase19_production_release <- phase19_stage_production_club_release
+
+sys.source(file.path(.phase19_club_project_root, "R/club/revised_release.R"), envir=environment())

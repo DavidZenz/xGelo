@@ -590,14 +590,25 @@ uefa_euro_sim_grid <- function(score_distribution, expected_fixture_id = NULL, e
   missing <- setdiff(required, names(score_distribution))
   if (length(missing)) stop("EURO score grid is missing: ", paste(missing, collapse = ", "), call. = FALSE)
   grid <- as.data.frame(score_distribution, stringsAsFactors = FALSE, check.names = FALSE)
-  grid$home_goals <- suppressWarnings(as.numeric(as.character(grid$home_goals)))
-  grid$away_goals <- suppressWarnings(as.numeric(as.character(grid$away_goals)))
-  grid$probability <- suppressWarnings(as.numeric(as.character(grid$probability)))
+  for (field in required) {
+    if (!is.numeric(grid[[field]])) grid[[field]] <- suppressWarnings(as.numeric(as.character(grid[[field]])))
+  }
   if (any(!is.finite(grid$home_goals) | !is.finite(grid$away_goals) | grid$home_goals < 0 | grid$away_goals < 0 | grid$home_goals != floor(grid$home_goals) | grid$away_goals != floor(grid$away_goals))) stop("EURO score grid has invalid goal support", call. = FALSE)
-  if (any(grid$home_goals > 40 | grid$away_goals > 40)) stop("EURO score grid exceeds bounded support G=40", call. = FALSE)
+  # Keep the legacy small-grid helper bounded. The larger domain requires a
+  # complete, audited EURO grid even when the caller uses this helper directly.
+  if (any(grid$home_goals > 40 | grid$away_goals > 40) ||
+      any(grid$support_max_home > 40) || any(grid$support_max_away > 40)) {
+    if (nrow(grid) != 6561L || any(grid$home_goals > 80 | grid$away_goals > 80) ||
+        !all(c("support_max_home", "support_max_away", "raw_tail_mass", "normalized") %in% names(grid)) ||
+        !isTRUE(all(grid$support_max_home == 80L & grid$support_max_away == 80L)) ||
+        length(unique(grid$raw_tail_mass)) != 1L || !isTRUE(all(is.finite(grid$raw_tail_mass) &
+          grid$raw_tail_mass >= 0 & grid$raw_tail_mass <= 1e-10 & grid$normalized))) {
+      stop("EURO score grid exceeds bounded support or lacks complete G=80 evidence", call. = FALSE)
+    }
+  }
   if (any(!is.finite(grid$probability) | grid$probability < 0) || abs(sum(grid$probability) - 1) > 1e-10) stop("EURO score grid must be normalized", call. = FALSE)
   if ("normalized" %in% names(grid) && any(!as.logical(grid$normalized))) stop("EURO score grid is not marked normalized", call. = FALSE)
-  if (anyDuplicated(paste(grid$home_goals, grid$away_goals, sep = "::"))) stop("EURO score grid has duplicate score cells", call. = FALSE)
+  if (anyDuplicated(grid$home_goals * 81L + grid$away_goals)) stop("EURO score grid has duplicate score cells", call. = FALSE)
   if (!is.null(expected_fixture_id) && "fixture_id" %in% names(grid)) {
     ids <- trimws(as.character(grid$fixture_id)); ids <- ids[!is.na(ids) & nzchar(ids)]
     if (length(ids) && any(ids != as.character(expected_fixture_id))) stop("EURO score grid has a foreign fixture identity", call. = FALSE)

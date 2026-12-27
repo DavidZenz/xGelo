@@ -1,10 +1,13 @@
 library(testthat)
 
 ucl_wiring_root <- normalizePath(if (basename(getwd()) == "testthat") "../.." else ".", mustWork = TRUE)
+sys.source(file.path(ucl_wiring_root, "tests/testthat/ucl_sparse_runtime_test_helper.R"), environment())
+ucl_wiring_project <- ucl_sparse_code_test_project(ucl_wiring_root)
 ucl_wiring_namespace <- function() {
   env <- new.env(parent = globalenv())
   withr::local_dir(ucl_wiring_root)
   sys.source(file.path(ucl_wiring_root, "scripts/stage_non_wc_dashboards.R"), env)
+  sys.source(file.path(ucl_wiring_project, "R/dashboard/ucl_persisted_outcome_payload.R"), env$non_wc_runtime)
   env$non_wc_runtime
 }
 ucl_wiring_facts <- function(env) {
@@ -40,6 +43,30 @@ test_that("approved renderer uses the actual fixed reader and preserves blocked 
   expect_false(isTRUE(output$metadata$production_eligible))
   expect_true(env$phase21_validate_ucl_persisted_outcome_payload(output))
   expect_silent(env$phase21_non_wc_validate_cl_predictions(output, format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")))
+})
+
+test_that("approved inference suppresses forecasts when the venue baseline was retained", {
+  env <- ucl_wiring_namespace()
+  expect_identical(environment(env$phase19_resolve_club_production_v2), env)
+  expect_silent(env$phase19_require_canonical_v2())
+  retained <- list(model_contract = list(
+    production_eligible = TRUE, selected_model_id = "club_venue_nb", promotion_status = "retained"))
+  env$phase19_preflight_production_club_release <- function() retained
+  env$phase19_resolve_production_club_release <- function(...) stop("Retained artifact must not be loaded")
+  env$phase19_load_club_training_snapshot <- function(...) stop("Inference must not run")
+  output <- env$phase19_forecast_current_ucl()
+  expect_identical(output$status, "unavailable")
+  expect_identical(output$reason_code, "team_strength_calibration_not_accepted")
+  expect_equal(nrow(output$predictions), 0L)
+
+  promoted <- list(model_contract = list(
+    production_eligible = TRUE, selected_model_id = "club_elo_nb", promotion_status = "promoted"))
+  env$phase19_preflight_production_club_release <- function() promoted
+  env$phase19_resolve_production_club_release <- function(validated_preflight) {
+    expect_identical(validated_preflight, promoted)
+    retained
+  }
+  expect_identical(env$phase19_forecast_current_ucl()$reason_code, "team_strength_calibration_not_accepted")
 })
 
 test_that("real missing-parent publication rejects forged rows, flags and metadata-only claims", {
@@ -103,7 +130,8 @@ test_that("publication dispatch separates match provenance from tournament-only 
     calls <<- calls + 1L
     identical(value$metadata$tournament_publication_sha256, strrep("a", 64))
   }
-  contract <- list(model_sha256 = strrep("b", 64), calibrator_sha256 = strrep("c", 64))
+  contract <- list(model_sha256 = strrep("b", 64), calibrator_sha256 = strrep("c", 64),
+    production_eligible = TRUE, selected_model_id = "club_elo_nb", promotion_status = "promoted")
   env$phase19_resolve_production_club_release <- function() list(release_id = "declared-fixture-model", model_contract = contract)
   payload$metadata$model_release_id <- "declared-fixture-model"
   payload$metadata$model_sha256 <- contract$model_sha256
@@ -125,6 +153,16 @@ test_that("publication dispatch separates match provenance from tournament-only 
   bad$metadata$forecast_provenance <- bad$metadata[c("source_bundle_sha256", "model_release_id", "model_sha256", "calibrator_sha256")]
   bad$metadata$forecast_provenance$information_cutoff_utc <- "2026-11-06T01:00:00Z"
   expect_silent(env$phase21_non_wc_validate_cl_predictions(bad, "2026-11-06T02:00:00Z"))
+  match_only <- bad
+  match_only$metadata$tournament_status <- "unavailable"
+  match_only$metadata$tournament_publication_sha256 <- NULL
   bad$metadata$match_information_cutoff_utc <- "2026-11-06T01:01:00Z"
   expect_error(env$phase21_non_wc_validate_cl_predictions(bad, "2026-11-06T02:00:00Z"), "cutoff differs")
+
+  contract$selected_model_id <- "club_venue_nb"
+  contract$promotion_status <- "retained"
+  expect_error(env$phase21_non_wc_validate_cl_predictions(match_only, "2026-11-06T02:00:00Z"),
+    "promoted team-strength model")
+  expect_error(env$phase21_non_wc_validate_cl_predictions(payload, "2026-11-06T02:00:00Z"),
+    "promoted team-strength model")
 })

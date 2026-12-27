@@ -835,36 +835,11 @@ phase20_expected_public_symbols <- c(
   "phase20_verify_contracts"
 )
 
-phase20_expected_target_names <- c(
-  "ucl20_accepted_source",
-  "ucl20_rules_evidence",
-  "ucl20_state",
-  "ucl20_forecast_ledger",
-  "ucl20_league_simulation",
-  "ucl20_knockout_paths",
-  "ucl20_stage_events",
-  "ucl20_outcome_candidate",
-  "ucl20_outcome_manifest",
-  "ucl20_build_status"
-)
-
-phase20_expected_target_edges <- rbind(
-  c("ucl20_accepted_source", "ucl20_state"),
-  c("ucl20_rules_evidence", "ucl20_state"),
-  c("ucl20_state", "ucl20_forecast_ledger"),
-  c("ucl20_state", "ucl20_league_simulation"),
-  c("ucl20_forecast_ledger", "ucl20_league_simulation"),
-  c("ucl20_rules_evidence", "ucl20_league_simulation"),
-  c("ucl20_league_simulation", "ucl20_knockout_paths"),
-  c("ucl20_rules_evidence", "ucl20_knockout_paths"),
-  c("ucl20_knockout_paths", "ucl20_stage_events"),
-  c("ucl20_rules_evidence", "ucl20_stage_events"),
-  c("ucl20_stage_events", "ucl20_outcome_candidate"),
-  c("ucl20_forecast_ledger", "ucl20_outcome_candidate"),
-  c("ucl20_league_simulation", "ucl20_outcome_candidate"),
-  c("ucl20_outcome_candidate", "ucl20_outcome_manifest"),
-  c("ucl20_outcome_manifest", "ucl20_build_status")
-)
+phase20_expected_target_graph_version <- "ucl-fixed-target-graph-v2"
+phase20_expected_target_graph <- jsonlite::read_json(file.path(
+  phase20_test_project_root, "tests/fixtures/phase20/ucl_target_graph_v2.json"), simplifyVector = TRUE)
+phase20_expected_target_names <- as.character(phase20_expected_target_graph$node_names)
+phase20_expected_target_edges <- as.matrix(phase20_expected_target_graph$edges)
 
 phase20_expected_output_schemas <- list(
     competition_topology = c("edition_id", "stage_id", "slot_id", "seed_slot_id", "parent_stage_id", "ruleset_version", "ruleset_sha256", "source_bundle_id", "row_sha256"),

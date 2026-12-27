@@ -1,4 +1,4 @@
-# CL9 consolidated review — pending
+# CL tournament policy review — pending
 
 This package proposes one decision covering tournament-only conditional NB
 sampling, dynamic future matchups, neutral/ET/penalty assumptions, an explicitly
@@ -12,12 +12,25 @@ this package cannot waive that gate or create an official draw procedure.
 No tournament outputs have been activated. Fixture tests establish mechanics
 and fail-closed boundaries only.
 
-`review_manifest.csv` pins exact proposed code/test/evidence bytes at their final
-project paths. `owner_review.json` is pending; only an explicit owner decision
-for the exact manifest can change it. Existing accepted model/fold/rules/source
-artifacts stay unchanged. Apply the queued code/package only after the parent
-operation releases its code/data freeze, run focused tests and a cold read-only
-production check, then freeze those bytes before the next production run.
+`review_manifest.csv` pins 40 exact code, test, policy and evidence files at
+their final project paths. Its 5 December refresh includes the installed roster,
+lossless writer, lifecycle, streaming and CLI replay repairs. The earlier
+pending inventory and decision are archived in
+`logs/cl-policy-review-20261205/before/` and Git history.
+
+`owner_review.json` remains pending; only an explicit owner decision for the
+exact current manifest can approve the six assumptions in POLICY.md. The
+normalization and replacement-fold approval is already installed and covers a
+different package. Existing accepted model/fold/rules/source artifacts stay
+unchanged. The current retained release is
+`club-v2-722003eeacbcc4875c4fc8dd`; its calibration failure still prevents
+team-strength forecasts. This policy review cannot promote that model.
+
+The fixed CLI, targets, scheduled builder, lossless persisted reader and public
+forecast safeguards are installed. Review checks and regression evidence are in
+`logs/cl-policy-review-20261205/`. A hash-valid pending inventory establishes
+review readiness only. A complete eligible production run, independent persisted
+read-back and publication QA are still required after all genuine parents pass.
 
 Known coefficients come from415 unique official records across nine actual
 successful responses observed in the normal UEFA historical page.35 current

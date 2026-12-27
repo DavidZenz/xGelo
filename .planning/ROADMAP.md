@@ -12,7 +12,7 @@ Publish a trustworthy, automatically refreshed UEFA Champions League dashboard f
 ## Phases
 
 - [ ] **Phase 18: Club and UCL Source Contracts** - Establish lawful current-state acquisition, stable club identity, and a pinned historical training corpus.
-- [ ] **Phase 19: Independent Club Forecast Authority** - Promote a reproducible club-only rating and goal-model release through frozen evaluation gates.
+- [x] **Phase 19: Independent Club Forecast Authority** - Promote a reproducible club-only rating and goal-model release through frozen evaluation gates.
 - [ ] **Phase 20: UCL Rules, State, and Tournament Outcomes** - Deliver official league-phase ranking, legal knockout paths, and deterministic competition probabilities.
 - [ ] **Phase 21: N-Edition Dashboard and Atomic Publication** - Add the UCL to the shared dashboard through a registry-derived, rollback-safe three-edition transaction.
 - [ ] **Phase 22: Automated Refresh and Release Hardening** - Prove scheduled operation, failure containment, deterministic performance, and public release acceptance.
@@ -189,7 +189,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 18. Club and UCL Source Contracts | 14/14 | In Progress|  |
-| 19. Independent Club Forecast Authority | 10/10 | In Progress|  |
+| 19. Independent Club Forecast Authority | 10/10 | Complete | 2026-12-22 |
 | 20. UCL Rules, State, and Tournament Outcomes | 0/TBD | Not started | - |
 | 21. N-Edition Dashboard and Atomic Publication | 0/TBD | Not started | - |
 | 22. Automated Refresh and Release Hardening | 0/TBD | Not started | - |

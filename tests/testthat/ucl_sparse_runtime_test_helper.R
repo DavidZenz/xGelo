@@ -5,7 +5,7 @@ ucl_sparse_code_test_project <- function(origin) {
   lines <- readLines(file.path(origin, cli), warn = FALSE)
   selected <- grepl('^phase20_ucl_source\\("[A-Za-z0-9_./]+"\\)$', lines)
   modules <- sub('^phase20_ucl_source\\("([A-Za-z0-9_./]+)"\\)$', '\\1', lines[selected])
-  required <- c("R/competition/ucl_live_outcome_reader.R", "R/competition/ucl_production_runtime.R",
+  required <- c("R/club/revised_release.R","R/competition/ucl_live_outcome_reader.R", "R/competition/ucl_production_runtime.R",
     "R/dashboard/payload_contract_v2.R", "R/dashboard/payload_ucl.R", "R/dashboard/ucl_persisted_outcome_payload.R")
   paths <- unique(c(cli, modules, required))
   if (!length(modules) || any(grepl("(^|/)\\.\\.(/|$)", paths)) ||

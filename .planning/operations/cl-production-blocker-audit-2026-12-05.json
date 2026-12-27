@@ -1,0 +1,88 @@
+{
+  "audited_at_utc": "2026-12-05T20:14:07.538415+00:00",
+  "goal_complete": false,
+  "blocked_threshold_met": true,
+  "consecutive_goal_turns": [
+    {
+      "turn": 1,
+      "classification": "progress",
+      "commits": [
+        "93a171a",
+        "0c08c3d",
+        "ed2af0e"
+      ],
+      "remaining_condition": "team_strength_model_not_promoted"
+    },
+    {
+      "turn": 2,
+      "classification": "progress",
+      "commits": [
+        "631d2f4"
+      ],
+      "remaining_condition": "team_strength_model_not_promoted"
+    },
+    {
+      "turn": 3,
+      "classification": "blocked_audit",
+      "remaining_condition": "team_strength_model_not_promoted"
+    }
+  ],
+  "normalization_approval_installed": {
+    "schema_version": "club-model-fold-owner-decision-v1",
+    "decision": "accepted",
+    "reviewer": "David Zenz",
+    "reviewed_at_utc": "2026-11-07T10:23:50Z",
+    "review_manifest_sha256": "19943dc932e0ae29d3bfa89425139b899eeecdd86024b065efe1f955ac0b1af6"
+  },
+  "release_id": "club-v2-722003eeacbcc4875c4fc8dd",
+  "release_manifest_sha256": "57dab5c8eac6b54f547aea34cd94438f85f4176fde9025adfad3db42974291b3",
+  "release_artifacts_verified": 7,
+  "selected_model_id": "club_venue_nb",
+  "promotion_status": "retained",
+  "gates_passed": 23,
+  "gates_total": 24,
+  "failed_gates": [
+    {
+      "gate_order": "8",
+      "gate_id": "fixed_bin_calibration_delta",
+      "gate_category": "calibration",
+      "metric_id": "fixed_bin_calibration_error_delta",
+      "value": "0.0261580183363702",
+      "operator": "<=",
+      "threshold": "0.01",
+      "applicable": "TRUE",
+      "required": "TRUE",
+      "passed": "FALSE",
+      "failure_reason_code": "calibration_delta_failed"
+    }
+  ],
+  "policy_manifest_sha256": "b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819",
+  "policy_artifacts_verified": 40,
+  "policy_owner_decision": "pending",
+  "genuine_tournament_pointer_exists": false,
+  "protected_files_verified": 4656,
+  "protected_drift": [],
+  "actual_adapter_report": {
+    "schema_version": "ucl-refresh-build-report-v1",
+    "edition_id": "ucl_2026_27",
+    "diagnostic_only": true,
+    "status": "blocked",
+    "reason_codes": [
+      "team_strength_model_not_promoted",
+      "production_writer_not_authorized"
+    ],
+    "requested_simulations": 10000,
+    "seed": 20260921,
+    "requested_cutoff_utc": "2026-12-05T19:40:25Z",
+    "completed_at_utc": "2026-12-05T19:47:58Z",
+    "publication_manifest_sha256": null,
+    "source_bundle_sha256": null,
+    "model_release_id": null,
+    "forecast_authority_granted": false
+  },
+  "latest_verified_public_batch": "phase21-1fca96693570e6da6f499e19",
+  "latest_scheduled_run": "20261205T020005Z-ee049166",
+  "new_fit_or_simulation_started": false,
+  "new_owner_decision_written": false,
+  "new_publication_performed": false
+}
