@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -310,6 +311,17 @@ r.install_workspace(root,workspace,before,r.Run(root))
 
 
 class SchedulerReviewTests(unittest.TestCase):
+    def test_scheduler_uses_the_selected_checkout_and_exact_arguments(self):
+        example = ROOT / "scripts/com.xgelo.competition-dashboards.plist"
+        template = plistlib.loads(example.read_bytes())
+        self.assertEqual(template, scheduler.definition(template["WorkingDirectory"]))
+        for root in (ROOT, ROOT / "test checkout"):
+            config = scheduler.definition(root)
+            self.assertEqual(config["WorkingDirectory"], str(root))
+            self.assertEqual(config["ProgramArguments"], [
+                "/bin/bash", str(root / "scripts/auto_update_competition_dashboards.sh"), "--scheduled"
+            ])
+
     def test_failed_post_bootstrap_check_restores_loaded_service_and_disk_config(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

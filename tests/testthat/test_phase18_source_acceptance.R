@@ -244,10 +244,13 @@ test_that("production evidence enumerates every reviewed dimension and coverage 
   )
   expect_setequal(review$dimension, phase18_owner_review_dimensions())
   expect_equal(nrow(review), length(phase18_owner_review_dimensions()))
-  expect_true(all(review$status == "pending"))
+  expect_true(all(review$status == "approved"))
   expect_setequal(coverage$capability, expected_capabilities)
   expect_equal(nrow(coverage), length(expected_capabilities))
-  expect_true(all(coverage$execution_mode == "not_run"))
+  expect_true(all(coverage$execution_mode == "live_acceptance_probe"))
+  expect_true(phase18_validate_provider_live_authority(root)$authorized)
+  expect_equal(accepted$edition_expectations$expected_club_count, 36L)
+  expect_equal(accepted$edition_expectations$expected_league_phase_match_count, 144L)
 })
 
 test_that("reviewed league-phase expectations reject every shortfall excess and unknown stage", {
@@ -310,27 +313,11 @@ test_that("only exact live owner and machine conjunction can enable automation",
   )
 })
 
-test_that("committed no-key decision validates in a fresh process", {
-  root <- file.path(
-    phase18_test_root,
-    "data/competition/provider_acceptance/football_data_org_v4/ucl_2026_27"
-  )
-  command <- paste0(
-    "setwd('", phase18_test_root, "');source('R/common/phase18_canonical_hash.R');",
-    "source('R/competition/ucl_source_acceptance.R');",
-    "x<-phase18_read_acceptance_set('", root, "');",
-    "stopifnot(!x$manifest$automation_enabled[[1]], x$manifest$reason_code[[1]]=='missing_credential')"
-  )
-  output <- system2("Rscript", c("--vanilla", "-e", shQuote(command)), stdout = TRUE, stderr = TRUE)
-  status <- attr(output, "status")
-  if (is.null(status)) status <- 0L
-  expect_equal(status, 0L, info = paste(output, collapse = "\n"))
-})
-
-phase18_test_seed_probe_root <- function() {
+phase18_test_seed_probe_root <- function(review_set = "approved") {
   evidence_root <- tempfile("phase18-probe-root-")
-  review_path <- tempfile("phase18-approved-review-", fileext = ".csv")
-  utils::write.csv(phase18_test_review("approved"), review_path, row.names = FALSE, na = "", quote = TRUE)
+  review_path <- tempfile("phase18-probe-review-", fileext = ".csv")
+  on.exit(unlink(review_path), add = TRUE)
+  utils::write.csv(phase18_test_review(review_set), review_path, row.names = FALSE, na = "", quote = TRUE)
   phase18_accept_ucl_provider_main(
     args = c(
       "--provider-id", "football_data_org_v4",
@@ -344,6 +331,26 @@ phase18_test_seed_probe_root <- function() {
   )
   file.path(evidence_root, "football_data_org_v4", "ucl_2026_27")
 }
+
+test_that("a pending no-key decision validates in a fresh process", {
+  phase18_test_load()
+  root <- phase18_test_seed_probe_root("pending")
+  pending <- phase18_read_acceptance_set(root)
+  expect_setequal(pending$owner_review$dimension, phase18_owner_review_dimensions())
+  expect_true(all(pending$owner_review$status == "pending"))
+  expect_true(all(pending$machine_checks$execution_mode == "not_run"))
+  expect_false(phase18_validate_provider_live_authority(root)$authorized)
+  command <- paste0(
+    "setwd('", phase18_test_root, "');source('R/common/phase18_canonical_hash.R');",
+    "source('R/competition/ucl_source_acceptance.R');",
+    "x<-phase18_read_acceptance_set('", root, "');",
+    "stopifnot(!x$manifest$automation_enabled[[1]], x$manifest$reason_code[[1]]=='missing_credential')"
+  )
+  output <- system2("Rscript", c("--vanilla", "-e", shQuote(command)), stdout = TRUE, stderr = TRUE)
+  status <- attr(output, "status")
+  if (is.null(status)) status <- 0L
+  expect_equal(status, 0L, info = paste(output, collapse = "\n"))
+})
 
 phase18_test_tree_sha <- function(root) {
   paths <- list.files(root, recursive = TRUE, full.names = TRUE, all.files = TRUE, no.. = TRUE)
@@ -774,6 +781,8 @@ test_that("credential-free CLI smoke paths preserve durable Phase 18 evidence", 
     "scripts/build_club_history_corpus.R",
     c(
       paste0("--project-root=", shQuote(phase18_test_root)),
+      # Private raw files would trigger a full ingest and write parser diagnostics.
+      paste0("--raw-root=", shQuote(file.path(club_scratch, "absent-raw"))),
       paste0("--generations-root=", shQuote(file.path(club_scratch, "generations"))),
       paste0("--current-path=", shQuote(file.path(club_scratch, "current.json")))
     )
@@ -782,7 +791,8 @@ test_that("credential-free CLI smoke paths preserve durable Phase 18 evidence", 
   expect_equal(acceptance$status, 2L, info = paste(acceptance$output, collapse = "\n"))
   expect_true(identity$status %in% c(0L, 2L), info = paste(identity$output, collapse = "\n"))
   expect_equal(refresh$status, 1L, info = paste(refresh$output, collapse = "\n"))
-  expect_true(history$status %in% c(0L, 2L), info = paste(history$output, collapse = "\n"))
+  expect_equal(history$status, 2L, info = paste(history$output, collapse = "\n"))
+  expect_match(paste(history$output, collapse = "\n"), "reason=missing_history_raw_root")
   combined <- paste(c(acceptance$output, identity$output, refresh$output, history$output), collapse = "\n")
   expect_false(grepl("could not find function.*phase18_|object.*phase18_.*not found", combined, ignore.case = TRUE))
   expect_identical(phase18_loader_snapshot(durable_roots), before)
@@ -847,7 +857,7 @@ test_that("Phase 18 loader inventory is canonical-first in every parent and chil
   child_processes <- list(
     list(
       "tests/testthat/test_phase18_source_acceptance.R",
-      "test_that(\"committed no-key decision validates in a fresh process\""
+      "test_that(\"a pending no-key decision validates in a fresh process\""
     ),
     list(
       "tests/testthat/test_phase18_source_bundle.R",
@@ -1406,19 +1416,20 @@ test_that("Rscript subprocesses expose mode-correct decision and bundle exits", 
     expect_match(text, paste0("reason=", cases[[name]]$reason))
   }
 
-  production_parent <- file.path(phase18_test_root, "data/competition/provider_acceptance")
-  production_selected <- phase18_read_acceptance_set(file.path(
-    production_parent, "football_data_org_v4", "ucl_2026_27"
-  ))
+  # A present token alone cannot authorize an unapproved provider.
+  pending_root <- phase18_test_seed_probe_root("pending")
+  pending <- phase18_read_acceptance_set(pending_root)
+  pending_before <- phase18_test_tree_sha(pending_root)
+  provider_candidate <- tempfile("phase18-provider-candidate-")
   provider_case <- list(
     kind = "candidate",
     args = c(
       phase18_gap08_cli_args(
-        production_parent, production_selected$paths[["provider_terms_review.csv"]],
+        dirname(dirname(pending_root)), pending$paths[["provider_terms_review.csv"]],
         mode = "provider_live"
       ),
       "--club-registry-root", registry_root,
-      "--candidate-root", tempfile("phase18-provider-candidate-"),
+      "--candidate-root", provider_candidate,
       "--bundle-id", "ucl-2026-27-provider-mode-v1"
     ),
     token_present = TRUE, now_utc = "2026-09-19T15:15:00Z", inputs = inputs
@@ -1448,6 +1459,8 @@ test_that("Rscript subprocesses expose mode-correct decision and bundle exits", 
   )
   expect_match(paste(blocked_provider$output, collapse = "\n"), "type=decision")
   expect_match(paste(blocked_provider$output, collapse = "\n"), "mode=provider_live")
+  expect_identical(phase18_test_tree_sha(pending_root), pending_before)
+  expect_false(file.exists(provider_candidate))
 
   for (entry in list(manual_reviewed = manual_case, fixture_contract = fixture_case)) {
     result <- phase18_gap08_run_cli_harness(harness, entry)

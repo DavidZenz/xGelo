@@ -24,6 +24,8 @@ assign("predict.side_context_goal_model", predict.side_context_goal_model, envir
 assign("predict.two_bin_xg_model", predict.two_bin_xg_model, envir = .GlobalEnv)
 
 test_that("all source files parse and source cleanly", {
+  # Standalone simulation modules resolve their dependencies from the project root.
+  withr::local_dir(project_root)
   r_files <- list.files(file.path(project_root, "R"), pattern = "[.]R$", recursive = TRUE, full.names = TRUE)
   expect_gt(length(r_files), 0)
 
