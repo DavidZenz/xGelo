@@ -19,10 +19,37 @@ credentials and original crest images local. The deployed batch
 - [x] Test each club's shield in a fresh render and check a partial set of
   local images. Exercise the CL and national pages at 320, 390, 768 and
   1,440 pixels, including their disabled and stale states.
-- [ ] Rerun the release, historical, EURO and controller tests. Stage all
+- [x] Rerun the release, historical, EURO and controller tests. Stage all
   three dashboards privately and verify publication independently.
-- [ ] Confirm the GitHub diff and checks, merge the reviewed head, verify
-  the Pages deployment and compare the public files and browser results.
+
+## Verification on 28 December
+
+The tested source at `3324a2d7` passed 1,348 R tests with 12,075
+assertions and 153 Python tests. Of the 146 R suites, 131 used current
+inputs and 15 used the frozen inputs their contracts require. The two
+source checks that rejected newer goal events and Elo data passed with
+the exact pinned files. Both score readers agreed on all 630 outcomes,
+including the 0–2 result for `euro2016_018` with its blank winner field.
+
+Two independent runs of the archived club target graph agreed on all
+20 targets. The archived test used a separate R process, as the current
+suite does. Promotion stayed blocked without accepted history. The
+tournament verifier reproduced three identical fixture runs. The
+production CL release passed all 24 evaluation gates.
+
+Fresh source checks reproduced all 36 CL and 24 Nations League leg
+forecasts. The private build reused 10,000 simulations each for CL and NL.
+Its 14 files passed independent validation. All football rows matched
+the installed batch. Chromium, Firefox and WebKit verified the two
+knockout trees and the 192 EURO fixtures with forecasts off.
+
+## Merge and deployment
+
+The [integration PR](https://github.com/DavidZenz/xGelo/pull/3) tracks
+the final GitHub diff, required checks and merge. Verify the Pages job
+and compare all 14 published files and browser results with the installed
+batch. Check both changed operator guides against the merge commit to
+distinguish the new deployment from a cache hit.
 
 ## Fixed target regression
 

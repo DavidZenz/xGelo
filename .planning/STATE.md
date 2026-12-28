@@ -5,10 +5,10 @@ milestone_name: UEFA Champions League Forecast Dashboard
 current_phase: 20
 current_phase_name: ucl-rules-state-and-tournament-outcomes
 status: in_progress
-stopped_at: Integrating verified dashboard releases. EURO forecasts await complete official fixtures, inspection and live checks.
-last_updated: "2026-12-27T14:28:00Z"
-last_activity: 2026-12-27
-last_activity_desc: Replayed both CL evaluations and verified local shield fallbacks. EURO remains fixtures-only.
+stopped_at: Verified the dashboard integration. EURO forecasts await complete official fixtures, review and live checks.
+last_updated: "2026-12-28T13:09:50Z"
+last_activity: 2026-12-28
+last_activity_desc: Reproduced 36 CL forecasts and 24 Nations League leg forecasts. Checked all 192 EURO fixtures.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -29,11 +29,19 @@ See: `.planning/PROJECT.md` (updated 2026-09-19)
 ## Current Position
 
 The [dashboard integration](operations/competition-integration-2026-12-27-PLAN.md)
-preserves the approved CL v3 and national models, the tournament policy,
-the separate EURO scoring release and the deployed 14-file batch. The live
-UEFA check at 14:23 UTC found 46 registered teams, eight unresolved places
-and 186 confirmed kickoff times. All 139 identified and timed fixtures
-passed the support check. EURO predictions remain disabled.
+passed all 146 R suites and 153 Python tests with their current or frozen
+inputs. The approved CL v3 and national models, calibration, tournament
+policy and publication gates are unchanged. The independent reader verified
+all 14 staged files. [PR #3](https://github.com/DavidZenz/xGelo/pull/3)
+tracks the merge and public Pages verification.
+
+On 28 December, private checks using the 11:02 UTC feeds reproduced all
+36 CL match forecasts and all 24 Nations League leg forecasts. UEFA
+confirmed 186 of 192 EURO kickoff times. Eight places still depend on
+four Nations League quarter-finals. All 139 fixtures with identified
+teams and confirmed times passed the 0–80 score check. EURO stays
+fixtures-only until its inputs are complete and the first real candidate
+passes live validation and review.
 
 The [GitHub test repair](https://github.com/DavidZenz/xGelo/commit/ea289d62d5e56bdfe1f114791b13a5a11a212a6d)
 also passed all 13 Phase 19 suites against the earlier GitHub checkout.
