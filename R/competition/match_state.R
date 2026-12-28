@@ -740,6 +740,44 @@ phase14_canonical_match_score_pair_missing <- function(home, away) {
   is.na(home) && is.na(away)
 }
 
+# The two v2 group feeds record a UEFA winner ID and reserve the completion
+# field for exceptional decisions. Convert only authenticated regulation results
+# at the input boundary. The original source row hash remains the lineage.
+phase14_canonical_uefa_group_results <- function(data, records) {
+  feeds <- c(uefa_nations_league_2026_27 = "nl-2026-27-official-uefa-v2",
+             uefa_euro_2028_qualifying = "uefa_euro_2028_qualifying-official-v1")
+  if (!all(c("schema_version", "edition_id", "source_artifact_id") %in% names(data))) return(records)
+  feed <- unname(feeds[as.character(data$edition_id)])
+  i <- which(!is.na(feed) & data$schema_version == "phase14-normalized-result-v2" &
+    data$source_artifact_id == paste0(feed, "-results") &
+    records$.source_status == "FINISHED" & records$.match_status == "completed" &
+    records$.completion_method == "not_applicable")
+  if (!length(i)) return(records)
+  if (!identical(names(data), phase14_normalized_result_schema()) ||
+      !isTRUE(all(phase13_row_sha256(data[i, , drop = FALSE]) == data$row_sha256[i]))) {
+    stop("Phase 14 UEFA group result schema or source hash mismatch", call. = FALSE)
+  }
+
+  d <- data[i, , drop = FALSE]
+  r <- records[i, , drop = FALSE]
+  home <- r$.regulation_home_goals
+  away <- r$.regulation_away_goals
+  source_winner <- ifelse(home > away, d$home_uefa_source_team_id, d$away_uefa_source_team_id)
+  valid <- d$fixture_source_artifact_id == paste0(feed[i], "-fixtures") &
+    d$fixture_id == paste(d$edition_id, d$uefa_source_fixture_id, sep = "-") &
+    d$source_group_id == d$group_id & grepl("^[0-9]+$", d$group_id) &
+    d$home_uefa_source_team_id != d$away_uefa_source_team_id & d$home_team_id != d$away_team_id &
+    r$.counts_for_standings & r$.counts_for_form & !is.na(r$.evidence_completed_at_utc) &
+    home == r$.final_home_goals & away == r$.final_away_goals &
+    home == r$.generic_home_goals & away == r$.generic_away_goals &
+    is.na(r$.shootout_home_goals) & is.na(r$.shootout_away_goals) &
+    ifelse(home == away, is.na(r$.winner_team_id), r$.winner_team_id == source_winner)
+  if (!isTRUE(all(valid))) stop("Phase 14 UEFA group result lacks consistent regulation evidence", call. = FALSE)
+  records$.completion_method[i] <- "regulation"
+  records$.winner_team_id[i] <- ifelse(home == away, NA_character_, ifelse(home > away, r$.home_team_id, r$.away_team_id))
+  records
+}
+
 phase14_canonical_match_collect_inputs <- function(
     inputs = NULL,
     competition = NULL,
@@ -830,6 +868,9 @@ phase14_canonical_match_collect_inputs <- function(
       stringsAsFactors = FALSE,
       check.names = FALSE
     )
+    if (identical(family, "competition") && identical(kind, "results")) {
+      output <- phase14_canonical_uefa_group_results(data, output)
+    }
     parts[[length(parts) + 1L]] <<- output
     invisible(NULL)
   }

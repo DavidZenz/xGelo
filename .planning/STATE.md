@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v4.0
 milestone_name: UEFA Champions League Forecast Dashboard
-current_phase: 19
-current_phase_name: independent-club-forecast-authority
-status: blocked
-stopped_at: Approved normalization and production rerun complete. Elo calibration failed and the refit venue baseline was retained.
-last_updated: "2026-12-27T12:40:43Z"
-last_activity: 2026-12-27
-last_activity_desc: CL history regression fixed and all 13 Phase 19 suites verified. EURO qualifying remains fixtures-only.
+current_phase: 20
+current_phase_name: ucl-rules-state-and-tournament-outcomes
+status: in_progress
+stopped_at: Verified the dashboard integration. EURO forecasts await complete official fixtures, review and live checks.
+last_updated: "2026-12-28T13:09:50Z"
+last_activity: 2026-12-28
+last_activity_desc: Reproduced 36 CL forecasts and 24 Nations League leg forecasts. Checked all 192 EURO fixtures.
 progress:
   total_phases: 5
   completed_phases: 2
@@ -24,17 +24,181 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-09-19)
 
 **Core value:** Accurate, calibrated football forecasting without dependence on paid data feeds.
-**Current focus:** Phase 19 — independent club forecast authority
+**Current focus** — Phase 20 reproducibility evidence
 
 ## Current Position
 
-The [27 December regression checks](operations/cl-history-test-PLAN.md)
-passed 1,040 assertions in 128 cases on the GitHub checkout. The tests
-now cover accepted and blocked history independently. No production
-files changed. The calibration block above describes this checkout's
-older club selector. The separate scheduled publisher supplied the
-current 14-file batch with 36 CL match forecasts, 24 Nations League
-leg forecasts and 192 EURO fixtures with forecasts disabled.
+The [dashboard integration](operations/competition-integration-2026-12-27-PLAN.md)
+passed all 146 R suites and 153 Python tests with their current or frozen
+inputs. The approved CL v3 and national models, calibration, tournament
+policy and publication gates are unchanged. The independent reader verified
+all 14 staged files. [PR #3](https://github.com/DavidZenz/xGelo/pull/3)
+tracks the merge and public Pages verification.
+
+On 28 December, private checks using the 11:02 UTC feeds reproduced all
+36 CL match forecasts and all 24 Nations League leg forecasts. UEFA
+confirmed 186 of 192 EURO kickoff times. Eight places still depend on
+four Nations League quarter-finals. All 139 fixtures with identified
+teams and confirmed times passed the 0–80 score check. EURO stays
+fixtures-only until its inputs are complete and the first real candidate
+passes live validation and review.
+
+The [GitHub test repair](https://github.com/DavidZenz/xGelo/commit/ea289d62d5e56bdfe1f114791b13a5a11a212a6d)
+also passed all 13 Phase 19 suites against the earlier GitHub checkout.
+[Deployment 516](https://github.com/DavidZenz/xGelo/actions/runs/52110169301)
+kept all 14 published files unchanged. At 12:43 UTC the three public
+dashboards showed 36 CL forecasts, 24 Nations League leg forecasts and
+192 EURO fixtures with forecasts off.
+
+The [27 December CL regression rerun](operations/cl-history-test-PLAN.md)
+verified the accepted history and blocked cases separately. All 13
+Phase 19 suites passed. The wider rerun passed 7,609 assertions across
+78 current and four historical R suites, plus 130 Python tests. The
+independent reader verified all 14 files in the installed batch.
+The model, calibration and publication gates are unchanged.
+
+The [27 December EURO scoring release](operations/euro-g80-PLAN.md)
+uses a separate 0–80 grid, the approved national model and the same
+calibration and publication gates. All eight score-range failures cleared.
+All 139 identified and timed fixtures passed, as did the 10,000-draw
+private rehearsals and the independent three-dashboard read-back.
+The [public EURO page](https://davidzenz.github.io/xGelo/competitions/euro-qualifying/)
+still shows fixtures only. Eight team slots and six UTC times remain
+unresolved. First activation requires complete official inputs, fresh
+checks and inspection of the real candidate. The rehearsal grants no
+authority to publish.
+
+The [26 December release](https://github.com/DavidZenz/xGelo/commit/32a816039be3f17d5de781f69061ab2e9212e43d)
+passed all 19 stages with 10,000 fresh simulations each for NL and CL.
+All 14 public files matched the tested batch. The [Nations League knockout tree](https://davidzenz.github.io/xGelo/competitions/nations-league/#knockout)
+passed desktop and mobile checks of all eight routes and 32 displayed chances.
+The EURO reader verified one settled NL rank per team for all 54 teams.
+The [EURO refresh](../docs/NON_WC_OPERATIONS.md#euro-qualifying) now checks the official
+draw, ratings, group results, play-offs and qualification totals in isolation.
+The [26 December check](operations/nl-tree-euro-forecasts-PLAN.md#live-euro-activation-status)
+found eight unresolved places and six missing UTC kickoffs. At that time
+eight of 139 identified and timed fixtures exceeded the 0–40 score limit.
+EURO predictions stayed off. The 10,000-draw offline
+rehearsal passed both fresh-process replays, independent publication validation
+and browser checks for every test forecast. Its synthetic inputs were discarded.
+
+The [25 December dashboard release](operations/national-redesign-PLAN.md) extended the CL layout to both national competitions.
+The Nations League page shows 24 official knockout legs. EURO qualifying retains 192 fixtures with forecasts off.
+All three pages kept their data rows, models and publication checks.
+
+The [24 December dashboard release](operations/cl-redesign-PLAN.md) added interactive CL views to the existing renderer.
+It retained the 10,000 simulations, model and publication checks. The public bracket illustrates a possible draw.
+
+The [revised proposal](../data/club/production_protocol/review/calibration-revised-2026-12-22/README.md)
+uses fixed odds ratios, partial draw pooling and 5% raw Elo probabilities.
+Its two development gaps were 0.01558 and 0.01458, above the 0.01000 limit.
+The [owner approval](../data/club/production_protocol/review/calibration-revised-2026-12-22/owner_review.json)
+covers the revised method, four sources, 72 mappings and eight folds with
+32 exact role sets. Both [independent evaluations](../outputs/club_model/diagnostics/revised-2026-12-22/README.md)
+passed all 24 unchanged gates. All eight pairs of serialized outputs matched
+byte for byte. The calibration gap was 0.009657 against a 0.010000 limit.
+The 340 unique domestic matches have now been assessed in both fold families.
+All 36 current clubs have connected history. No assessment outcome entered training.
+
+CLUBMOD-04 and UCLOUT-01 are complete. The [promoted Elo model](../outputs/releases/club/club-v3-4a1b78ff0cbfc6cee30c3b9a/reports/model_card.md)
+provides calibrated home, draw and away probabilities for all 36 upcoming fixtures.
+The [public dashboard](https://davidzenz.github.io/xGelo/competitions/champions-league/)
+also shows 108 completed fixtures. All 14 published files matched the staged batch.
+The owner approved the [41-file tournament inventory](../data/competition/rules/reviews/ucl-forecast-policy-v1/review_manifest.csv)
+with all six assumptions unchanged. The independent reader accepted the corrected
+rank export. The [release record](operations/cl-revised-release-2026-12-22.md)
+documents the live pre-draw predictions for all 36 clubs. This release reused
+the saved simulation, so UCLOUT-06 still needs an independent repeat run.
+
+## Previous forward evaluation
+
+On 22 December the owner approved the 40-file tournament policy and the
+24-file calibration proposal. The normal simulator recognizes the decision
+and reads coefficients for all 36 current clubs. All 36 share connected history.
+The installed venue model remains ineligible for public forecasts.
+
+The [exact forward inventory](../data/club/production_protocol/review/calibration-2026-12-22/forward/README.md)
+has 20 folds, 80 role sets and 498 unique assessments. R and Python agree on
+every membership. The owner separately approved these exact sets on 22 December.
+Both fresh training runs matched byte for byte on every fold. Independent replay
+confirmed the [evaluation](../outputs/club_model/diagnostics/forward-2026-12-22/README.md).
+Elo beat venue on ranked probability score in 19 folds, but its calibration
+gap was 0.032286 against a 0.010000 limit. No assessment result was added
+to training. A different challenger requires fresh assessment evidence.
+Neither the release selector nor the dashboard changed during this experiment.
+
+The seven affected tournament and live suites passed in fresh R sessions.
+Running them in a shared process exposes a pre-existing global dependency
+in the sealed pending-policy test at test_ucl_live_outcomes.R line 68.
+The integration suite loads the real reader globally. Its approved response
+then conflicts with that test's assumption of an absent or pending reader.
+
+## Earlier audit on 5 December
+
+The selected retained venue release and all seven
+artifacts verify. Elo still fails exactly one of24 gates: calibration delta
+0.0261580183363702 exceeds0.01. The40-file tournament-policy decision remains
+pending; no response or promoted model is inferred. All4656 protected files
+remain unchanged and no tournament publication pointer exists. The same model
+prerequisite persisted across three resumed goal turns; independent runtime,
+policy-review and publication work is now complete up to that boundary.
+The audit supports marking the full non-WC goal blocked, not complete.
+Evidence: `.planning/operations/cl-production-blocker-audit-2026-12-05.md` and
+its JSON sidecar. The existing nightly factual/NL updater continues configured.
+
+5 December policy follow-through: the old pending CL tournament inventory had
+six stale artifact hashes. Its refreshed 40-file manifest is
+`b5e7db75c0eab9d8c02117fadd83e78588cd6f74b0b25f0df069f1bc853ac819`.
+The six modelling assumptions are unchanged. Independent R/Python byte checks,
+36 current club coefficient identities, nine calendar slots and 36 tournament
+cases/297 assertions pass. The normal fixed policy reader still returns
+`future_matchup_policy_not_approved`; the owner decision remains pending.
+All 4,656 protected files remain unchanged. Review package:
+`data/competition/rules/reviews/ucl-forecast-policy-v1/README.md`.
+Evidence: `logs/cl-policy-review-20261205/verification.json` and
+`.planning/operations/cl-policy-review-2026-12-05-PLAN.md`.
+This separate review does not change the already accepted normalization/fold
+approval, model calibration requirement or unavailable CL predictions.
+
+Current at 5 December: scheduled run `20261205T020005Z-ee049166` completed at
+03:05:35 UTC with verified publication `27006d416f270d54510b1f0f39d78e3f3bd9d9c1`.
+All 14 public files matched. Health is healthy/verified with no problems.
+Nations League uses 10,000 simulations and all 156 accepted completed results;
+its 24 official knockout-leg forecasts are available. The scheduled 1k/10k
+benchmarks took 242.800/2443.217 seconds. Worst 95% pointwise sampling
+half-width is 0.9798 percentage points; model uncertainty is excluded.
+
+Runtime commit `93a171a` connects the current fixed CL CLI replay, approved-mode
+scheduled builder and 14-node target graph. Its 52 R cases/362 assertions and
+117 operational cases on each of Python 3.9.6 and 3.15.2 pass. The complete
+104-target script loads normally. An actual adapter invocation returned
+`team_strength_model_not_promoted` and created no tournament publication.
+The normal approved-mode renderer returns 36 clubs, 90 completed results,
+54 future fixtures and zero forecasts, with no expired upcoming rows. Its
+calibration absence is explicit. Commit `0c08c3d` adopts the five existing
+forecast safeguards after 30 cases/212 assertions passed. All 4,630 captured
+model, history, public, WC and pre-existing edit files are unchanged.
+Plans and evidence: `.planning/operations/cl-runtime-integration-2026-12-05-PLAN.md`,
+`.planning/operations/cl-forecast-guard-adoption-2026-12-05-PLAN.md` and
+`logs/cl-runtime-integration-20261205/`.
+
+Current public read-back independently matched all 14 files to local bytes.
+All three routes returned HTTP 200 on desktop and mobile; all 12 local/public
+screenshots were viewed. No page errors, failed resources, broken images or
+page overflow were found. CL shows Results only, NL shows Live forecast and
+EURO shows Awaiting draw. The browser reports and screenshot hashes are in
+`logs/cl-runtime-integration-20261205/final-followthrough-verification.json`.
+This verifies the existing scheduled publication; no new publication occurred.
+
+No normalization or replacement-fold approval is pending: the owner's accepted
+7 November decision is installed. No new training or publication was performed
+on 5 December during this runtime verification. Elo's unchanged 23/24 gate
+result still prevents team-strength promotion. Eligible CL qualification/winner
+production and applicable tournament-policy authority remain unfinished;
+the active non-WC goal is not marked complete. EURO retains its explicit
+pre-draw readiness gate and original accepted-source timestamp.
+
+The following dated entries retain the earlier operational evidence.
 
 On 13 November the legacy Phase 13 regression repair passed all seven suites:
 82 cases and 852 assertions with zero failures, errors, warnings or skips.
@@ -71,7 +235,7 @@ the venue baseline in `club-v2-722003eeacbcc4875c4fc8dd`. All seven release
 artifacts and 34 protected files passed independent hash verification. Public
 CL predictions remain unavailable because team-strength calibration failed.
 
-The latest three-dashboard batch is `phase21-525f8f17f35d0955184709aa`, public
+The 7 November three-dashboard batch was `phase21-525f8f17f35d0955184709aa`, public
 commit `20c877a9bb1086ea9b7896976343a53196f63b24`. Recovery run
 `20261107T103146Z-211cd77d` restored 40 exact dependencies in a new private
 workspace and reused the completed 7 November scheduled simulations. All ten
@@ -199,7 +363,7 @@ Progress: [██████████] 100%
 | Phase | Name | Requirements | Status |
 |-------|------|--------------|--------|
 | 18 | Club and UCL Source Contracts | 6 | Accepted live and historical sources; audits passed (6/6) |
-| 19 | Independent Club Forecast Authority | 5 | Approved normalization and dual 26-fold rerun verified. Elo calibration failed and the refit venue baseline was retained. |
+| 19 | Independent Club Forecast Authority | 5 | Approved revised Elo model promoted and verified in live predictions (5/5) |
 | 20 | UCL Rules, State, and Tournament Outcomes | 9 | Mechanics under QA; genuine tournament production incomplete/gated |
 | 21 | N-Edition Dashboard and Atomic Publication | 5 | Three-route factual release published; full milestone verification pending |
 | 22 | Automated Refresh and Release Hardening | 4 | Corrected manual and ordinary scheduled publication verified; full CL milestone hardening remains gated |
@@ -304,8 +468,8 @@ Progress: [██████████] 100%
 ### Blockers/Concerns
 
 - Production automation is conditional on provider rights, retention, attribution, quota, schema, completeness, and freshness acceptance.
-- All 36 clubs now have connected accepted history. Elo promotion remains withheld by the predeclared calibration gate; the approved venue baseline is available.
-- Late UEFA tie-break evidence needs either a permitted source or an explicit unresolved-rank release tolerance.
+- The calibration margin is narrow and the evaluation covers domestic leagues. Training data end before 27 October 2026.
+- The approved tournament policy treats unresolved disciplinary order as a simulation assumption. It cannot certify factual positions or an official draw.
 - Required Phase 12/14 regression gate is blocked by pre-existing missing outputs/releases/phase12-wc2026-incumbent-retained-v1/model/approved_model.rds; restore the genuine artifact before rerunning.
 
 ## Deferred Items

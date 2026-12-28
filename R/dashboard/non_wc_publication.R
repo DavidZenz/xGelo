@@ -25,6 +25,8 @@ phase21_non_wc_validate_ready <- function(payloads, now_utc) {
           stop("EURO pre-draw readiness forbids inferred groups, fixtures or predictions")
       } else if (!length(p$sections$structure$rows) || !length(p$sections$fixtures$rows)) {
         stop("EURO forecasts require complete accepted official structure and fixtures")
+      } else {
+        euro_validate_active(p, now)
       }
       next
     }
@@ -72,8 +74,10 @@ phase21_non_wc_stage_payloads <- function(payloads, legacy_payloads, stage_root,
   renderers <- lapply(names(legacy_payloads), function(id) {
     legacy <- legacy_payloads[[id]]
     function(payload, route) {
-      if (identical(id, "uefa_euro_2028_qualifying") && !is.null(payload$schedule_preview))
-        return(euro_render_schedule(payload, registry))
+      if (identical(id, "uefa_euro_2028_qualifying")) {
+        if (!is.null(payload$schedule_preview)) return(euro_render_schedule(payload, registry))
+        if (isTRUE(payload$metadata$production_eligible)) return(euro_render_active(payload, registry))
+      }
       legacy$metadata <- payload$metadata
       for (section_id in intersect(names(legacy$sections),names(payload$sections)))
         legacy$sections[[section_id]]$reason <- payload$sections[[section_id]]$reason
@@ -135,6 +139,12 @@ phase21_non_wc_prepare_national_payloads <- function(bundles, now_utc, project_r
     }
     normalized <- phase21_normalize_phase17_payload(p, registry[registry$edition_id == id, , drop = FALSE], "non-wc-stage")
     for (field in setdiff(names(p), names(normalized))) normalized[[field]] <- p[[field]]
+    if (identical(id, "uefa_euro_2028_qualifying") && isTRUE(p$metadata$production_eligible)) {
+      paths <- phase17_bundle_rows(bundles[[id]], "progression_probabilities")
+      normalized$sections$progression_probabilities <- phase21_section("progression_probabilities",
+        "Qualification routes", paths, filter_dimensions = c("team", "group"))
+      normalized$metadata$forecast_readiness <- "Verified match and qualification forecasts"
+    }
     normalized
   })
   names(payloads) <- names(legacy)
@@ -177,6 +187,8 @@ phase21_non_wc_validate_cl_predictions <- function(cl, now_utc) {
       nzchar(phase21_safe_scalar(value)), logical(1)))) {
     release <- phase19_resolve_production_club_release()
     contract <- release$model_contract
+    if ((matches || outlook) && !phase19_club_release_has_promoted_strength(release))
+      stop("Public CL forecasts require a promoted team-strength model", call. = FALSE)
     contract$model_release_id <- release$release_id
     phase21_non_wc_assert_lineage(cl$metadata, contract, model_fields, "ucl_2026_27 model")
   }
@@ -218,6 +230,8 @@ phase21_non_wc_validate_production_publication <- function(public_root, project_
   for (id in names(accepted)) {
     payload <- validated$payloads[[id]]
     input_fields <- grep("^forecast_input_", names(accepted[[id]]$metadata), value = TRUE)
+    if (identical(id, "uefa_euro_2028_qualifying"))
+      input_fields <- c(input_fields, "authority_mode", "forecast_status", "production_eligible")
     phase21_non_wc_assert_lineage(payload$metadata, accepted[[id]]$metadata, unique(c(fields, input_fields)), id)
     phase21_non_wc_assert_rows(payload, accepted[[id]], id, phase21_section_ids())
     for (field in setdiff(names(accepted[[id]]), c("schema_version", "edition_id", "metadata", "sections", "credits")))

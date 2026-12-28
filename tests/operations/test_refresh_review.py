@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -113,6 +114,9 @@ def review_batch(root, now):
         payload = dict(schema_version=SCHEMA, edition_id=edition, metadata=meta, sections=sections, credits={})
         if route == "nations-league":
             add_nl_forecast_input_evidence(payload, now)
+        elif route == "euro-qualifying":
+            meta.update(simulation_seed=0, simulation_count=0, production_eligible=False,
+                        freshness_status="not_applicable_pre_draw")
         elif route == "champions-league":
             # Facts-only CL must not carry a fictitious tournament sample count.
             meta.update(simulation_seed=None, simulation_count=None)
@@ -149,6 +153,11 @@ class PublicationReviewTests(unittest.TestCase):
     def test_extra_artifact_is_not_eligible_for_publication(self):
         (self.public / "unintended-artifact.json").write_text("{}")
         with self.assertRaises(refresh.RefreshError):
+            refresh.validate_payloads(self.public, self.now)
+
+    def test_unapproved_euro_simulation_count_is_rejected(self):
+        self.mutate("euro-qualifying", lambda p: p["metadata"].update(simulation_count=10000))
+        with self.assertRaisesRegex(refresh.RefreshError, "EURO pre-draw"):
             refresh.validate_payloads(self.public, self.now)
 
     def test_fractional_simulation_count_is_rejected(self):
@@ -302,6 +311,17 @@ r.install_workspace(root,workspace,before,r.Run(root))
 
 
 class SchedulerReviewTests(unittest.TestCase):
+    def test_scheduler_uses_the_selected_checkout_and_exact_arguments(self):
+        example = ROOT / "scripts/com.xgelo.competition-dashboards.plist"
+        template = plistlib.loads(example.read_bytes())
+        self.assertEqual(template, scheduler.definition(template["WorkingDirectory"]))
+        for root in (ROOT, ROOT / "test checkout"):
+            config = scheduler.definition(root)
+            self.assertEqual(config["WorkingDirectory"], str(root))
+            self.assertEqual(config["ProgramArguments"], [
+                "/bin/bash", str(root / "scripts/auto_update_competition_dashboards.sh"), "--scheduled"
+            ])
+
     def test_failed_post_bootstrap_check_restores_loaded_service_and_disk_config(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

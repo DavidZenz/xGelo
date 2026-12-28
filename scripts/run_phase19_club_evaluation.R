@@ -246,8 +246,16 @@ phase19_cli_blocked_record <- function(reason_code) {
 }
 
 phase19_cli_production <- function() {
-  result <- tryCatch(phase19_run_club_production_pipeline(
-    progress = function(message) cat(paste0("PHASE19_PROGRESS ", message, "\n"))),
+  result <- tryCatch({
+    root <- phase19_club_release_production_root()
+    pointer <- file.path(root,"approved_release.csv")
+    if(file.exists(pointer) && identical(phase19_read_club_selector(pointer,root,"club")$release_id,phase19_revised_id)) {
+      release <- phase19_resolve_production_club_release()
+      list(status="ready",reason_code="",decision=release$evidence$decision,evidence=release$evidence,
+           reused=TRUE)
+    } else phase19_run_club_production_pipeline(
+      progress = function(message) cat(paste0("PHASE19_PROGRESS ", message, "\n")))
+  },
     error = function(error) error)
   output_path <- file.path(phase19_cli_root, "outputs/club_model/production/controller_result.json")
   if (inherits(result, "error")) {
@@ -264,7 +272,7 @@ phase19_cli_production <- function() {
     diagnostic_gate_outcome = decision$diagnostic_gate_outcome,
     authority_eligibility = decision$authority_eligibility,
     promotion_status = decision$promotion_status, selected_model_id = decision$selected_model_id,
-    model_work_started = TRUE, release_mutated = isTRUE(result$release_mutated),
+    model_work_started = !isTRUE(result$reused), release_mutated = isTRUE(result$release_mutated),
     selector_mutated = isTRUE(result$selector_mutated),
     decision_sha256 = decision$decision_sha256,
     evaluation_sha256 = result$evidence$evaluation_sha256)

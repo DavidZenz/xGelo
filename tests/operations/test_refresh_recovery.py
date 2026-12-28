@@ -31,6 +31,45 @@ class RetainedRecoveryTests(unittest.TestCase):
             source.write_bytes(b"new source")
             self.assertEqual(clone.read_bytes(), b"candidate")
 
+    def test_isolated_snapshots_for_backup_stage_and_rollback(self):
+        workspace = Path(self.temp.name)/"candidate"
+        targets = refresh.managed_paths(self.root)
+        filename = "mechanical-incumbent.txt"
+        before = refresh.file_inventory(self.root, targets)
+        for relative in targets:
+            folder = workspace/relative
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder/filename).write_text("candidate")
+        run = refresh.Run(self.root)
+        copy_file = refresh.snapshot_copy_function()
+        snapshots = []
+
+        def observe_copy(src, dst):
+            if Path(dst).name == filename:
+                snapshots.append(Path(dst))
+            return copy_file(src, dst)
+
+        def fail_readback(_):
+            for relative in targets:
+                path = self.root/relative/filename
+                self.assertEqual(path.read_text(), "candidate")
+                path.write_text("changed after install")
+                self.assertEqual((workspace/relative/filename).read_text(), "candidate")
+                self.assertEqual((run.base/"backups"/run.id/relative/filename).read_text(), "original")
+            raise refresh.RefreshError("injected post-swap failure")
+
+        with mock.patch.object(refresh, "snapshot_copy_function", return_value=observe_copy), \
+             mock.patch.object(refresh, "validate_payloads", side_effect=fail_readback):
+            with self.assertRaisesRegex(refresh.RefreshError, "injected post-swap failure"):
+                refresh.install_workspace(self.root, workspace, before, run)
+        self.assertEqual(refresh.file_inventory(self.root, targets), before)
+        self.assertEqual(refresh.read_json(run.base/"install-journal.json")["state"], "rolled_back")
+        for relative in targets:
+            self.assertIn(run.base/"backups"/run.id/relative/filename, snapshots)
+            for operation in ("install", "recovery"):
+                sibling = "." + relative.name + "-" + operation + "-" + run.id
+                self.assertIn(self.root/relative.parent/sibling/filename, snapshots)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -44,6 +83,9 @@ class RetainedRecoveryTests(unittest.TestCase):
         for relative in ("R/runtime_marker.txt","scripts/runtime_marker.txt",".planning/mechanical.txt",
                          "outputs/releases/approved_release.csv","outputs/releases/club/marker.txt"):
             p=self.root/relative;p.parent.mkdir(parents=True,exist_ok=True);p.write_text("original")
+        registry=self.root/"data/competition/registries/competition_editions.csv"
+        registry.parent.mkdir(exist_ok=True)
+        registry.write_text("edition_id,lifecycle_state\nuefa_euro_2028_qualifying,pre_draw\n")
         self.wc=self.root/"docs/wc2026/index.html";self.wc.parent.mkdir();self.wc.write_text("protected WC")
         self.config=Path(self.temp.name)/"fake-r-config.json"
         self.trace=Path(self.temp.name)/"fake-r-trace.jsonl"
@@ -66,6 +108,22 @@ elif script=="build_nations_league_outcomes.R":
     p=root/"outputs/competition/uefa_nations_league_2026_27/mechanical-outcomes.json";p.write_text(json.dumps(dict(simulation_count=10000,mechanical_only=True)))
 elif script=="build_nl_official_leg_forecasts.R":
     (root/"outputs/competition/uefa_nations_league_2026_27/mechanical-legs.json").write_text("[]")
+elif script=="refresh_euro_qualifying.R":
+    assert root.name=="euro-candidate" and not (root/"docs").exists()
+    (root/"euro-check.json").write_text(json.dumps(dict(edition_id="uefa_euro_2028_qualifying",
+        status="pending",source_ready=False,missing_utc=["2050960"],forecast_authority_granted=False)))
+elif script=="refresh_ucl_outcomes.R":
+    if config.get("cl_runtime_failure"):raise SystemExit(42)
+    if not config.get("cl_missing_report"):
+        now=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        count=int(next(a.split("=",1)[1] for a in sys.argv if a.startswith("--simulations=")))
+        cutoff=now-dt.timedelta(days=1) if config.get("cl_report_stale") else now
+        diagnostic=dict(schema_version="ucl-refresh-build-report-v1",edition_id="ucl_2026_27",diagnostic_only=True,
+            status="blocked",reason_codes=["declared_mechanical_model_block"],requested_simulations=count,seed=20260921,
+            requested_cutoff_utc=utc(cutoff),completed_at_utc=utc(now),publication_manifest_sha256=None,
+            source_bundle_sha256=None,model_release_id=None,forecast_authority_granted=bool(config.get("cl_report_claims_authority")))
+        p=root/"outputs/competition/ucl_2026_27/refresh_build_status.json";p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_text(json.dumps(diagnostic))
 elif script=="stage_non_wc_dashboards.R":
     if config.get("fail_stage"):raise SystemExit(42)
     now=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
@@ -97,10 +155,13 @@ else:raise SystemExit("Unexpected mechanical R dispatch: "+script)
             if path.parent.name.startswith("xgelo-refresh-"):
                 shutil.rmtree(path.parent,ignore_errors=True)
 
-    def run_refresh(self,mode=None,resume=None,push=False):
+    def run_refresh(self,mode=None,resume=None,push=False,cl_forecasts="disabled",cl_simulations=10000,restage=False,publish_only=False):
         self.config.write_text(json.dumps(mode or {}))
-        flags=[] if push else ["--skip-push"]
+        flags=[] if push or publish_only else ["--skip-push"]
         if resume:flags += ["--resume-failed",resume]
+        if restage:flags += ["--restage-only"]
+        if publish_only:flags += ["--publish-only"]
+        flags += ["--cl-forecasts="+cl_forecasts,"--cl-simulations="+str(cl_simulations)]
         args=refresh.parse_args(flags)
         def published(root,run):run.record["publication"]="verified"
         with mock.patch.object(refresh,"discover_rscript",return_value=(str(self.fake),"mechanical R only")), \
@@ -269,6 +330,91 @@ else:raise SystemExit("Unexpected mechanical R dispatch: "+script)
         self.assertTrue(record["workspace_installed"]);self.assertTrue(record["workspace_retained"])
         self.assertIn("cleanup failure",record["workspace_cleanup_error"])
         self.assertEqual(record["publication"],"verified");self.assertTrue(original.exists())
+
+
+    def test_approved_cl_mode_constructs_once_and_retains_non_authoritative_blocked_diagnostic(self):
+        result,record,_=self.run_refresh(cl_forecasts="approved",cl_simulations=12000)
+        self.assertEqual(result,0)
+        scripts=[row["script"] for row in self.calls()]
+        self.assertEqual(scripts.count("refresh_ucl_outcomes.R"),1)
+        self.assertLess(scripts.index("build_nations_league_outcomes.R"),scripts.index("refresh_ucl_outcomes.R"))
+        self.assertLess(scripts.index("build_nl_official_leg_forecasts.R"),scripts.index("refresh_euro_qualifying.R"))
+        self.assertLess(scripts.index("refresh_euro_qualifying.R"),scripts.index("refresh_ucl_outcomes.R"))
+        self.assertEqual(record["euro_qualifying"]["status"],"pending")
+        self.assertLess(scripts.index("refresh_ucl_outcomes.R"),scripts.index("stage_non_wc_dashboards.R"))
+        report=record["cl_outcome_build"]
+        self.assertEqual(report["requested_simulations"],12000)
+        self.assertEqual(report["status"],"blocked")
+        self.assertTrue(report["diagnostic_only"])
+        self.assertFalse(report["forecast_authority_granted"])
+        self.assertEqual(self.wc.read_text(),"protected WC")
+
+    def test_disabled_mode_never_constructs_cl_outcomes(self):
+        result,record,_=self.run_refresh()
+        self.assertEqual(result,0)
+        self.assertNotIn("refresh_ucl_outcomes.R",[row["script"] for row in self.calls()])
+        self.assertNotIn("cl_outcome_build",record)
+
+    def test_approved_cl_resume_reuses_completed_computation_without_a_second_build(self):
+        result,failed,_=self.run_refresh(dict(fail_stage=True),cl_forecasts="approved")
+        self.assertEqual(result,1)
+        self.assertEqual(failed["cl_outcome_build"]["status"],"blocked")
+        start=len(self.calls())
+        result,record,_=self.run_refresh(resume=failed["run_id"],cl_forecasts="approved")
+        self.assertEqual(result,0)
+        self.assertEqual([row["script"] for row in self.calls()[start:]],["build_nl_official_leg_forecasts.R","stage_non_wc_dashboards.R","validate_non_wc_publication.R"])
+        self.assertTrue(record["reused_accepted_outcomes"])
+        self.assertEqual(self.wc.read_text(),"protected WC")
+
+    def test_cl_runtime_failure_or_invalid_diagnostic_preserves_all_main_managed_bytes(self):
+        before=refresh.file_inventory(self.root,refresh.managed_paths(self.root))
+        for mode in (dict(cl_runtime_failure=True),dict(cl_missing_report=True),dict(cl_report_stale=True),dict(cl_report_claims_authority=True)):
+            with self.subTest(mode=mode):
+                result,record,published=self.run_refresh(mode,cl_forecasts="approved")
+                self.assertEqual(result,1)
+                self.assertEqual(published,0)
+                self.assertFalse(record.get("workspace_installed",False))
+                self.assertEqual(refresh.file_inventory(self.root,refresh.managed_paths(self.root)),before)
+                self.assertEqual(self.wc.read_text(),"protected WC")
+
+    def test_approved_render_and_publication_retries_never_construct_cl_again(self):
+        result,record,_=self.run_refresh(cl_forecasts="approved")
+        self.assertEqual(result,0)
+        start=len(self.calls())
+        result,record,_=self.run_refresh(cl_forecasts="approved",restage=True)
+        self.assertEqual(result,0)
+        self.assertEqual([row["script"] for row in self.calls()[start:]],["stage_non_wc_dashboards.R","validate_non_wc_publication.R"])
+        start=len(self.calls())
+        result,record,published=self.run_refresh(cl_forecasts="approved",publish_only=True)
+        self.assertEqual(result,0)
+        self.assertEqual(published,1)
+        self.assertEqual([row["script"] for row in self.calls()[start:]],[])
+
+    def test_failed_cl_construction_cannot_be_skipped_by_retained_workspace_recovery(self):
+        result,failed,_=self.run_refresh(dict(cl_runtime_failure=True),cl_forecasts="approved")
+        self.assertEqual(result,1)
+        before=refresh.file_inventory(self.root,refresh.managed_paths(self.root))
+        start=len(self.calls())
+        result,record,published=self.run_refresh(resume=failed["run_id"],cl_forecasts="approved")
+        self.assertEqual(result,1)
+        self.assertIn("CL construction did not complete validation",record["error"])
+        self.assertEqual(len(self.calls()),start)
+        self.assertEqual(published,0)
+        self.assertEqual(refresh.file_inventory(self.root,refresh.managed_paths(self.root)),before)
+        self.assertEqual(self.wc.read_text(),"protected WC")
+
+    def test_changed_cl_build_diagnostic_prevents_reusing_a_completed_workspace(self):
+        result,failed,_=self.run_refresh(dict(fail_stage=True),cl_forecasts="approved")
+        self.assertEqual(result,1)
+        workspace=Path(failed["private_workspace_path"])
+        report=workspace/"outputs/competition/ucl_2026_27/refresh_build_status.json"
+        report.write_text(report.read_text()+" ")
+        start=len(self.calls())
+        result,record,published=self.run_refresh(resume=failed["run_id"],cl_forecasts="approved")
+        self.assertEqual(result,1)
+        self.assertIn("CL construction did not complete validation",record["error"])
+        self.assertEqual(len(self.calls()),start)
+        self.assertEqual(published,0)
 
 
 if __name__=="__main__":unittest.main()

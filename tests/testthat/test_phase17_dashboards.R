@@ -602,7 +602,15 @@ test_that("launchd|Safari policy|browser smoke|scheduler conflict", {
   old_plist <- api$phase17_validate_plist(file.path(phase17_test_project_root, "scripts/com.xgelo.dashboard-update.plist"))
   expect_true(new_plist$valid && old_plist$valid)
   expect_identical(new_plist$label, "com.xgelo.competition-dashboards")
-  expect_true(all(c("/bin/bash", file.path(phase17_test_project_root, "scripts/auto_update_competition_dashboards.sh"), "--scheduled") %in% unlist(new_plist$arguments)))
+  # The checked-in example describes its own host. The installer substitutes
+  # the selected checkout when generating a new LaunchAgent.
+  configured_root <- system2("plutil", c("-extract", "WorkingDirectory", "raw", "-o", "-",
+                                          shQuote(new_plist$path)), stdout = TRUE)
+  expect_match(configured_root, "^/[^/]")
+  wrapper <- "scripts/auto_update_competition_dashboards.sh"
+  expect_true(file.exists(file.path(phase17_test_project_root, wrapper)))
+  expect_identical(unlist(new_plist$arguments, use.names = FALSE),
+                   c("/bin/bash", file.path(configured_root, wrapper), "--scheduled"))
   new_plist_text <- paste(readLines(file.path(phase17_test_project_root, "scripts/com.xgelo.competition-dashboards.plist")), collapse = " ")
   expect_true(grepl("StartCalendarInterval", new_plist_text, fixed = TRUE))
   expect_false(grepl("<key>StartInterval</key>", new_plist_text, fixed = TRUE))

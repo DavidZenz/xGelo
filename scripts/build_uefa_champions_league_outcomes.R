@@ -61,6 +61,9 @@ phase20_ucl_source <- function(relative_path) {
   if (!file.exists(path)) {
     stop(sprintf("Required UCL dependency is missing: %s", relative_path), call. = FALSE)
   }
+  previous <- getwd()
+  on.exit(setwd(previous), add = TRUE)
+  setwd(phase20_ucl_project_root)
   sys.source(path, envir = phase20_ucl_runtime)
   invisible(path)
 }
@@ -69,6 +72,7 @@ phase20_ucl_source <- function(relative_path) {
 # refresh reader and the final Phase 19 resolver into one private environment
 # prevents the CLI from inheriting a caller-selected root through global state.
 phase20_ucl_source("R/common/phase18_canonical_hash.R")
+phase20_ucl_source("R/common/simulation_execution.R")
 phase20_ucl_source("R/release/domain_contract.R")
 phase20_ucl_source("R/competition/source_contracts.R")
 phase20_ucl_source("R/competition/edition_registry.R")
@@ -349,7 +353,9 @@ phase20_ucl_normalize_parent_reason <- function(reason) {
 
 phase20_ucl_contract <- function(status, ...) {
   contract <- phase20_ucl_get("phase20_result_contract")
-  do.call(contract, c(list(status = status, exit_code = 0L), list(...)))
+  arguments <- list(...)
+  if (is.null(arguments$exit_code)) arguments$exit_code <- 0L
+  do.call(contract, c(list(status = status), arguments))
 }
 
 phase20_ucl_authority_error <- function(error, default = "no_accepted_current_ucl") {
@@ -450,6 +456,21 @@ phase20_ucl_reverse_semantic_input <- function(graph = NULL, release = NULL) {
   list(graph = reversed_graph, release = reversed_release)
 }
 
+phase20_ucl_live_replay_identity <- function(result) {
+  inventory <- phase20_ucl_get(".ucl_out_inventory")
+  extra <- c("joint_score_views", "monte_carlo_uncertainty", "future_knockout_events",
+    "future_matchup_provenance", "league_rank_inputs", "late_tie_prior_samples", "late_tie_prior_contribution")
+  if (!identical(result$schema_version, "ucl-live-production-result-v1") ||
+      !isTRUE(phase20_ucl_get("ucl_live_validate_result")(result)) ||
+      !is.list(result$artifacts) || length(result$artifacts) != length(inventory) ||
+      anyDuplicated(names(result$artifacts)) || !setequal(names(result$artifacts), inventory) ||
+      !all(vapply(c(result$artifacts, result[extra]), is.data.frame, logical(1))) ||
+      length(result$forecast_scope) != 1L || is.na(result$forecast_scope) ||
+      !result$forecast_scope %in% c("unconditioned_regulations_prior", "official_draw_conditioned"))
+    phase20_ucl_stop("live_replay_result_invalid_or_incomplete")
+  phase20_ucl_get(".ucl_live_extra_bindings")(result$artifact_hashes, result)
+}
+
 phase20_ucl_candidate_replay <- function(graph = NULL, release = NULL, rules = NULL, options) {
   builder <- phase20_ucl_get("ucl20_build_outcomes")
   first <- builder(graph = graph, release = release, simulations = options$simulations,
@@ -457,23 +478,44 @@ phase20_ucl_candidate_replay <- function(graph = NULL, release = NULL, rules = N
                   workers = options$workers, batch_size = options$batch_size, progress = TRUE,
                   execution_mode = options$execution_mode, run_dir = options$run_dir,
                   resume = options$resume, chunk_size = options$chunk_size)
-  if (!isTRUE(options$replay_check)) return(list(candidate = first, replay_verified = NA))
-  reversed <- phase20_ucl_reverse_semantic_input(graph, release)
+  if (!isTRUE(options$replay_check)) return(list(candidate = first, replay_verified = NA,
+    replay_status = "not_requested", replay_scope = "none"))
+  live <- identical(first$schema_version, "ucl-live-production-result-v1")
+  if (live && !length(first$artifact_hashes)) {
+    if (!isTRUE(phase20_ucl_get("ucl_live_validate_result")(first)))
+      phase20_ucl_stop("live_replay_result_invalid_or_incomplete")
+    return(list(candidate = first, replay_verified = NA,
+      replay_status = "unavailable_no_outcome_artifacts", replay_scope = "fixed_current_inputs",
+      replay_failure = character()))
+  }
+  first_identity <- if (live) phase20_ucl_live_replay_identity(first) else first$artifact_hashes
+  # Production replays resolve the same fixed accepted inputs. Row reversal
+  # applies to the explicit graph/release mechanics lane.
+  reversed <- if (live) list(graph = NULL, release = NULL) else phase20_ucl_reverse_semantic_input(graph, release)
   reverse_run_dir <- if (is.null(options$run_dir)) NULL else paste0(options$run_dir, "-reverse")
   second <- builder(graph = reversed$graph, release = reversed$release, simulations = options$simulations,
                     seed = options$seed, information_cutoff_utc = options$information_cutoff_utc, write = FALSE,
                     workers = options$workers, batch_size = options$batch_size, progress = TRUE,
                   execution_mode = options$execution_mode, run_dir = reverse_run_dir,
                   resume = options$resume, chunk_size = options$chunk_size)
-  hashes_present <- length(first$artifact_hashes) == 10L && length(second$artifact_hashes) == 10L
-  stable <- hashes_present && identical(first$artifact_hashes, second$artifact_hashes) &&
-    isTRUE(phase20_ucl_get("phase20_verify_contracts")(first)) &&
-    isTRUE(phase20_ucl_get("phase20_verify_contracts")(second))
+  stable <- if (live) {
+    identical(first_identity, phase20_ucl_live_replay_identity(second))
+  } else {
+    length(first$artifact_hashes) == 10L && length(second$artifact_hashes) == 10L &&
+      identical(first$artifact_hashes, second$artifact_hashes) &&
+      isTRUE(phase20_ucl_get("phase20_verify_contracts")(first)) &&
+      isTRUE(phase20_ucl_get("phase20_verify_contracts")(second))
+  }
   list(candidate = first, replay_verified = stable,
-       replay_failure = if (stable) character() else "normal_reverse_artifact_identity_mismatch")
+    replay_status = if (stable) "passed" else "failed",
+    replay_scope = if (live) "fixed_current_inputs" else "normal_reversed_fixture_inputs",
+    replay_failure = if (stable) character() else "canonical_replay_identity_mismatch")
 }
 
 phase20_ucl_build_fixed <- function(options) {
+  previous <- getwd()
+  on.exit(setwd(previous), add = TRUE)
+  setwd(phase20_ucl_project_root)
   roots <- phase20_ucl_fixed_roots()
   # The public builder owns the complete production order: accepted Phase 18
   # source, fixed Phase 19 release, then graph/state/pipeline construction.
@@ -490,8 +532,19 @@ phase20_ucl_build_fixed <- function(options) {
   }
   candidate <- replay$candidate
   if (identical(candidate$schema_version, "ucl-live-production-result-v1")) {
-    if (isTRUE(options$write)) candidate <- phase20_ucl_get(".ucl_live_publish_result")(candidate)
     candidate$replay_verified <- replay$replay_verified
+    candidate$replay_status <- replay$replay_status
+    candidate$replay_scope <- replay$replay_scope
+    if (isTRUE(options$replay_check) && identical(replay$replay_verified, FALSE)) {
+      candidate$status <- "unexpected_failure"
+      candidate$exit_code <- 1L
+      candidate$mechanics_complete <- FALSE
+      candidate$production_eligible <- FALSE
+      candidate$failures <- unique(c(candidate$failures, replay$replay_failure))
+      candidate$unexpected_failures <- unique(c(candidate$unexpected_failures, replay$replay_failure))
+      return(candidate)
+    }
+    if (isTRUE(options$write)) candidate <- phase20_ucl_get(".ucl_live_publish_result")(candidate)
     return(candidate)
   }
   if (isTRUE(options$write) && !isTRUE(candidate$production_eligible)) {
@@ -552,7 +605,7 @@ phase20_ucl_print_result <- function(result) {
   ))
   for (field in c(
     "human_needed_reason", "original_parent_reason", "production_blocked_reason",
-    "normalization_error", "selector_changed", "incumbent_changed", "replay_verified",
+    "normalization_error", "selector_changed", "incumbent_changed", "replay_verified", "replay_status", "replay_scope",
     "draw_status", "fixed_output_root", "information_cutoff_utc"
   )) {
     if (!is.null(result[[field]])) cat(sprintf("%s=%s\n", field, scalar(result[[field]])))

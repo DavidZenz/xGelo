@@ -1,0 +1,127 @@
+{
+  "schema_version": "ucl-fixed-target-graph-v2",
+  "edition_id": "ucl_2026_27",
+  "replaces": "v1 ten construction targets / fifteen edges",
+  "node_names": [
+    "ucl20_input_inventory",
+    "ucl20_input_files",
+    "ucl20_information_cutoff",
+    "ucl20_execution",
+    "ucl20_accepted_source",
+    "ucl20_rules_evidence",
+    "ucl20_state",
+    "ucl20_forecast_ledger",
+    "ucl20_league_simulation",
+    "ucl20_knockout_paths",
+    "ucl20_stage_events",
+    "ucl20_outcome_candidate",
+    "ucl20_outcome_manifest",
+    "ucl20_build_status"
+  ],
+  "edges": [
+    [
+      "ucl20_input_inventory",
+      "ucl20_input_files"
+    ],
+    [
+      "ucl20_input_inventory",
+      "ucl20_execution"
+    ],
+    [
+      "ucl20_input_files",
+      "ucl20_execution"
+    ],
+    [
+      "ucl20_information_cutoff",
+      "ucl20_execution"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_accepted_source"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_rules_evidence"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_state"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_forecast_ledger"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_league_simulation"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_knockout_paths"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_stage_events"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_outcome_candidate"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_outcome_manifest"
+    ],
+    [
+      "ucl20_execution",
+      "ucl20_build_status"
+    ]
+  ],
+  "controls": {
+    "simulations": 10000,
+    "seed": 20260921,
+    "write": true,
+    "replay_check": false
+  },
+  "projection_tables": {
+    "ucl20_accepted_source": [
+      "competition_topology",
+      "league_schedule"
+    ],
+    "ucl20_rules_evidence": [
+      "outcomes_manifest",
+      "simulation_metadata"
+    ],
+    "ucl20_state": [
+      "competition_topology",
+      "league_schedule",
+      "tie_break_trace",
+      "projected_standings",
+      "projected_rankings"
+    ],
+    "ucl20_forecast_ledger": [
+      "fixture_forecast_ledger",
+      "joint_score_views"
+    ],
+    "ucl20_league_simulation": [
+      "simulation_metadata",
+      "league_rank_inputs",
+      "late_tie_prior_samples",
+      "late_tie_prior_contribution"
+    ],
+    "ucl20_knockout_paths": [
+      "knockout_paths",
+      "future_knockout_events",
+      "future_matchup_provenance"
+    ],
+    "ucl20_stage_events": [
+      "future_knockout_events"
+    ],
+    "ucl20_outcome_candidate": [],
+    "ucl20_outcome_manifest": [
+      "outcomes_manifest"
+    ],
+    "ucl20_build_status": []
+  },
+  "snapshot_authority": "non_authoritative_target_snapshot; consumers must use the fixed persisted reader for current authority",
+  "non_phase20_source_sha256": "3458ae5934020ed42182247d8e3c99def3a47a6e1821a5ec3b29ad74443f872b"
+}

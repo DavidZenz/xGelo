@@ -613,11 +613,12 @@ test_that("14-06 selector-aware preflight rejects forgery and ignores unselected
     trusted_release_root = fitted$trusted_root
   )
   required <- c(
-    "release_dir", "release_manifest_path", "release_identity", "model_identity",
+    "forecast_domain", "release_dir", "release_manifest_path", "release_identity", "model_identity",
     "calibrator_identity", "model_data_cutoff", "calibration_data_cutoff",
     "support_max", "primary_probability_view", "model", "calibrator"
   )
   expect_setequal(names(resolved), required)
+  expect_identical(resolved$forecast_domain, "national_team")
   expect_identical(normalizePath(resolved$release_dir, winslash = "/"), fitted$release_root)
   expect_identical(
     normalizePath(resolved$release_manifest_path, winslash = "/"),

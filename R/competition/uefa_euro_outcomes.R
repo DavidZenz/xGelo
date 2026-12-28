@@ -455,10 +455,10 @@ phase16_euro_build_fixture_form <- function(view, state, source, model_lineage, 
       "unavailable", "", "", "", "", "unavailable", "", "", "", "", source$source_bundle_id,
       phase16_euro_hash_or_derive(source$source_bundle_sha256, "source bundle"),
       phase16_euro_hash_or_derive(phase16_euro_scalar(state, "state_manifest_sha256"), "state manifest"),
-      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "canonical_matches_sha256"), "canonical matches"),
-      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "forecast_status_sha256"), "forecast status"),
-      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "forecasts_sha256"), "forecasts"),
-      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "score_distributions_sha256"), "score distributions"), ""
+      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "canonical_matches_sha256", model_lineage$canonical_matches_sha256), "canonical matches"),
+      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "forecast_status_sha256", model_lineage$forecast_status_sha256), "forecast status"),
+      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "forecasts_sha256", model_lineage$forecasts_sha256), "forecasts"),
+      phase16_euro_hash_or_derive(phase16_euro_scalar(state_manifest, "score_distributions_sha256", model_lineage$score_distributions_sha256), "score distributions"), ""
     )
     row
   })
@@ -498,6 +498,10 @@ phase16_euro_build_metadata <- function(simulation, view, source, state, rules_l
 
 phase16_euro_parent_graph <- function(source, state, rules_lineage, model_lineage, metadata) {
   hash <- function(value, label) phase16_euro_hash_or_derive(value, label)
+  model_artifact <- function(file) {
+    if (is.null(model_lineage$national_model_dir)) return("outputs/releases/model_manifest.csv")
+    file.path(model_lineage$national_model_dir, file)
+  }
   list(
     phase14_state_manifest = list(path = "audit/state_manifest.csv", sha256 = hash(state$state_manifest_sha256, "phase14 state manifest")),
     phase14_forecast_status = list(path = "state/forecast_status.csv", sha256 = hash(model_lineage$forecast_status_sha256, "forecast status")),
@@ -507,9 +511,9 @@ phase16_euro_parent_graph <- function(source, state, rules_lineage, model_lineag
     source_bundle_manifest = list(path = source$source_manifest_path %||% "data/competition/accepted/uefa_euro_2028_qualifying/source_bundle_manifest.csv", sha256 = hash(model_lineage$artifact_manifest_sha256, "source bundle manifest")),
     source_bundle = list(path = "data/competition/registries/source_bundles.csv", sha256 = hash(source$source_bundle_sha256, "source bundle")),
     ruleset = list(path = "rules/uefa_euro_2026_28_rules", sha256 = hash(rules_lineage$ruleset_sha256, "ruleset")),
-    model_release = list(path = "outputs/releases/approved_release.csv", sha256 = hash(model_lineage$release_manifest_sha256, "model release")),
-    model = list(path = "outputs/releases/model_manifest.csv", sha256 = hash(model_lineage$model_sha256, "model")),
-    calibrator = list(path = "outputs/releases/model_manifest.csv", sha256 = hash(model_lineage$calibrator_sha256, "calibrator")),
+    model_release = list(path = model_lineage$score_manifest_path %||% "outputs/releases/approved_release.csv", sha256 = hash(model_lineage$release_manifest_sha256, "model release")),
+    model = list(path = model_artifact("approved_model.rds"), sha256 = hash(model_lineage$model_sha256, "model")),
+    calibrator = list(path = model_artifact("calibrator.rds"), sha256 = hash(model_lineage$calibrator_sha256, "calibrator")),
     simulation_metadata = list(path = "outcomes/simulation_metadata.csv", sha256 = hash(phase16_euro_table_content_hash(metadata), "simulation metadata"))
   )
 }
@@ -615,6 +619,9 @@ phase16_build_euro_outcomes_candidate <- function(
   normalized <- phase16_euro_normalize_inputs(activation %||% source, source_lineage, model_lineage)
   view <- normalized$view
   source <- if (is.list(source) && !is.null(source$source_bundle_id)) source else normalized$source
+  # Registered sources carry bundle metadata separately from canonical tables.
+  for (field in c("teams","groups","fixtures","results","standings","manifest","source_artifact_ids","source_manifest_path"))
+    if (is.null(source[[field]])) source[[field]] <- normalized$source[[field]]
   source$source_bundle_id <- source$source_bundle_id %||% normalized$source$source_bundle_id
   source$source_bundle_sha256 <- source$source_bundle_sha256 %||% normalized$source$source_bundle_sha256
   lineage <- c(normalized$source_lineage, normalized$model_lineage)

@@ -133,7 +133,7 @@ test_that("missing club release absence retains its machine reason for the dashb
 })
 
 test_that("invalid production release returns typed absence instead of breaking rendering", {
-  name <- "phase19_resolve_production_club_release"
+  name <- "phase19_preflight_production_club_release"
   previous <- if (exists(name, envir = .GlobalEnv, inherits = FALSE)) get(name, envir = .GlobalEnv) else NULL
   on.exit(if (is.null(previous)) rm(list = name, envir = .GlobalEnv) else assign(name, previous, envir = .GlobalEnv))
   assign(name, function(...) stop(structure(list(message = "Release parent changed", call = NULL,

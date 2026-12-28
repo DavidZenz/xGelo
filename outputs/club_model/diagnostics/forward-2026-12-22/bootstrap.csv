@@ -1,0 +1,2 @@
+"estimate","lower","upper","replicates","seed","resampling_unit","quantile_type"
+-0.0178909853870352,-0.0240434385368258,-0.011962221352223,10000,1903003,"fold",8

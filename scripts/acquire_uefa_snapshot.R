@@ -2190,6 +2190,21 @@ phase13_acquire_source_handoff_from_raw_store <- function(
     if (official_uefa_nations_league) {
       parsed <- phase14_uefa_nl_adapt_raw_bytes(raw_bytes, artifact_type)
     }
+    # A subsequent NL refresh also replays the registered EURO companion.
+    # Only the official collection uses the group-stage response adapter.
+    if (identical(edition_id, uefa_euro_edition_id()) && !identical(lifecycle_state, "pre_draw")) {
+      if (!exists("euro_match_feed", mode = "function"))
+        source(file.path(project_root, "R/competition/uefa_euro_adapter.R"), local = TRUE)
+      if (identical(as.character(artifact$source_url), euro_matches_url())) {
+        if (!exists("euro_replay", inherits = FALSE)) {
+          euro_replay <- euro_match_feed(parsed, project_root)
+          euro_raw <- raw_bytes
+        }
+        euro_require(identical(euro_raw, raw_bytes) && isTRUE(euro_replay$report$source_ready),
+          "registered raw collection is inconsistent or unresolved")
+        parsed <- euro_replay$resources[[artifact_type]]
+      }
+    }
     phase13_source_validate_resource_payload(parsed, artifact_type)
     resources[[artifact_type]] <- parsed
     tables[[artifact_type]] <- phase13_acquire_resource_table(
@@ -3011,7 +3026,9 @@ phase13_acquire_validate_euro_candidate <- function(
     }
     if (identical(tolower(candidate_state), "active")) candidate_state <- "scheduled"
     normalization_context$lifecycle_state <- candidate_state
-    accepted_tables <- phase13_acquire_accepted_tables(candidate, normalization_context)
+    # Retain the same confirmed UTC and group IDs that will be written to
+    # the normalized graph. The compact v1 fixture has no kickoff evidence.
+    accepted_tables <- phase13_acquire_normalized_publication_tables(candidate, normalization_context)
   }
   artifacts <- candidate$artifacts
   raw_hash <- if (is.data.frame(artifacts) && "raw_sha256" %in% names(artifacts) && nrow(artifacts)) {
@@ -3030,6 +3047,7 @@ phase13_acquire_validate_euro_candidate <- function(
   activation_candidate$source_bundle_id <- as.character(candidate$bundle$bundle_id[[1L]])
   activation_candidate$ruleset_version <- as.character(context$edition_registry$ruleset_version[[1L]])
   activation_candidate$source_bundle <- candidate$bundle
+  accepted_tables$groups <- euro_activation_groups(accepted_tables$groups)
   activation_candidate$resources <- accepted_tables
   activation_candidate$raw_snapshot <- list(
     bundle_id = activation_candidate$source_bundle_id,
@@ -3105,7 +3123,8 @@ phase13_acquire_update_edition_after_acceptance <- function(
   }
   accepted_row <- recovered_row
   transition_applied <- FALSE
-  if (!is.null(euro_activation) && identical(euro_activation$activation_status, "active")) {
+  if (!is.null(euro_activation) && identical(euro_activation$activation_status, "active") &&
+      identical(as.character(accepted_row$lifecycle_state), "pre_draw")) {
     accepted_row <- phase13_transition_competition_edition(
       accepted_row,
       "scheduled",

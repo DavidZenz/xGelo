@@ -1,2 +1,2 @@
 "forecast_domain","release_id","release_manifest_path","manifest_sha256","approved_at_utc","row_sha256"
-"club","club-v2-722003eeacbcc4875c4fc8dd","club-v2-722003eeacbcc4875c4fc8dd/release_manifest.csv","57dab5c8eac6b54f547aea34cd94438f85f4176fde9025adfad3db42974291b3","2026-11-07 11:13:24 UTC","1662773af83f1cff18d61517df299ebdd5c33249288039d3afb7cd0cc6a15f21"
+"club","club-v3-4a1b78ff0cbfc6cee30c3b9a","club-v3-4a1b78ff0cbfc6cee30c3b9a/release_manifest.csv","fd5f516ff4c1813e70c3392ea71f7d6882c0169467b33a1c9d69ebebe9815a54","2026-12-22 11:41:42 UTC","cda33a3418c7f83a19d6310c4a4a5618799f9dac229f668395ff1a9a476a8ee1"

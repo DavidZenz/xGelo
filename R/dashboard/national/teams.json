@@ -1,0 +1,227 @@
+{
+  "team_alb": {
+    "name": "Albania",
+    "flag": "al"
+  },
+  "team_and": {
+    "name": "Andorra",
+    "flag": "ad"
+  },
+  "team_arm": {
+    "name": "Armenia",
+    "flag": "am"
+  },
+  "team_aut": {
+    "name": "Austria",
+    "flag": "at"
+  },
+  "team_aze": {
+    "name": "Azerbaijan",
+    "flag": "az"
+  },
+  "team_bel": {
+    "name": "Belgium",
+    "flag": "be",
+    "draw": "BEL"
+  },
+  "team_bih": {
+    "name": "Bosnia and Herzegovina",
+    "flag": "ba",
+    "euro": "Bosnia-Herzegovina"
+  },
+  "team_blr": {
+    "name": "Belarus",
+    "flag": "by"
+  },
+  "team_bul": {
+    "name": "Bulgaria",
+    "flag": "bg"
+  },
+  "team_cro": {
+    "name": "Croatia",
+    "flag": "hr"
+  },
+  "team_cyp": {
+    "name": "Cyprus",
+    "flag": "cy"
+  },
+  "team_cze": {
+    "name": "Czechia",
+    "flag": "cz"
+  },
+  "team_den": {
+    "name": "Denmark",
+    "flag": "dk"
+  },
+  "team_deu": {
+    "name": "Germany",
+    "flag": "de",
+    "draw": "GER"
+  },
+  "team_eng": {
+    "name": "England",
+    "flag": "gb-eng",
+    "draw": "ENG"
+  },
+  "team_esp": {
+    "name": "Spain",
+    "flag": "es",
+    "draw": "ESP"
+  },
+  "team_est": {
+    "name": "Estonia",
+    "flag": "ee"
+  },
+  "team_fin": {
+    "name": "Finland",
+    "flag": "fi"
+  },
+  "team_fra": {
+    "name": "France",
+    "flag": "fr",
+    "draw": "FRA"
+  },
+  "team_fro": {
+    "name": "Faroe Islands",
+    "flag": "fo"
+  },
+  "team_geo": {
+    "name": "Georgia",
+    "flag": "ge"
+  },
+  "team_gibraltar": {
+    "name": "Gibraltar",
+    "flag": "gi"
+  },
+  "team_gre": {
+    "name": "Greece",
+    "flag": "gr"
+  },
+  "team_hun": {
+    "name": "Hungary",
+    "flag": "hu"
+  },
+  "team_isl": {
+    "name": "Iceland",
+    "flag": "is"
+  },
+  "team_isr": {
+    "name": "Israel",
+    "flag": "il"
+  },
+  "team_ita": {
+    "name": "Italy",
+    "flag": "it"
+  },
+  "team_kaz": {
+    "name": "Kazakhstan",
+    "flag": "kz"
+  },
+  "team_kvx": {
+    "name": "Kosovo",
+    "flag": "xk"
+  },
+  "team_lie": {
+    "name": "Liechtenstein",
+    "flag": "li"
+  },
+  "team_ltu": {
+    "name": "Lithuania",
+    "flag": "lt"
+  },
+  "team_lux": {
+    "name": "Luxembourg",
+    "flag": "lu"
+  },
+  "team_lva": {
+    "name": "Latvia",
+    "flag": "lv"
+  },
+  "team_mda": {
+    "name": "Moldova",
+    "flag": "md"
+  },
+  "team_mkd": {
+    "name": "North Macedonia",
+    "flag": "mk"
+  },
+  "team_mlt": {
+    "name": "Malta",
+    "flag": "mt"
+  },
+  "team_mne": {
+    "name": "Montenegro",
+    "flag": "me"
+  },
+  "team_ned": {
+    "name": "Netherlands",
+    "flag": "nl",
+    "draw": "NED"
+  },
+  "team_nir": {
+    "name": "Northern Ireland",
+    "flag": "gb-nir"
+  },
+  "team_nor": {
+    "name": "Norway",
+    "flag": "no",
+    "draw": "NOR"
+  },
+  "team_pol": {
+    "name": "Poland",
+    "flag": "pl"
+  },
+  "team_por": {
+    "name": "Portugal",
+    "flag": "pt",
+    "draw": "POR"
+  },
+  "team_republic_of_ireland": {
+    "name": "Republic of Ireland",
+    "flag": "ie"
+  },
+  "team_rou": {
+    "name": "Romania",
+    "flag": "ro"
+  },
+  "team_scotland": {
+    "name": "Scotland",
+    "flag": "gb-sct"
+  },
+  "team_smr": {
+    "name": "San Marino",
+    "flag": "sm"
+  },
+  "team_srb": {
+    "name": "Serbia",
+    "flag": "rs"
+  },
+  "team_sui": {
+    "name": "Switzerland",
+    "flag": "ch"
+  },
+  "team_svk": {
+    "name": "Slovakia",
+    "flag": "sk"
+  },
+  "team_svn": {
+    "name": "Slovenia",
+    "flag": "si"
+  },
+  "team_swe": {
+    "name": "Sweden",
+    "flag": "se"
+  },
+  "team_tur": {
+    "name": "Türkiye",
+    "flag": "tr"
+  },
+  "team_ukr": {
+    "name": "Ukraine",
+    "flag": "ua"
+  },
+  "team_wal": {
+    "name": "Wales",
+    "flag": "gb-wls"
+  }
+}

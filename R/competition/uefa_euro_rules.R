@@ -149,6 +149,20 @@ phase16_euro_resource <- function(candidate, resource_type) {
   NULL
 }
 
+# Project the registered compact UEFA group schema for activation without
+# altering accepted CSV bytes or claiming any fixture is confirmed.
+euro_activation_groups <- function(groups) {
+  if (is.data.frame(groups) && nrow(groups) && !"group_id" %in% names(groups) &&
+      all(c("source_group_id","display_name","league") %in% names(groups)) &&
+      all(groups$league %in% "EURO")) {
+    names_expected <- paste("Group", LETTERS[1:12])
+    stopifnot(nrow(groups) == 12L, setequal(groups$display_name, names_expected))
+    groups$group_id <- as.character(groups$source_group_id)
+    groups$team_count <- ifelse(match(groups$display_name, names_expected) <= 6L, 4L, 5L)
+  }
+  groups
+}
+
 phase16_euro_resource_list <- function(candidate) {
   resources <- setNames(
     lapply(phase16_euro_required_resource_types(), function(type) phase16_euro_resource(candidate, type)),
@@ -1325,19 +1339,25 @@ rank_euro_group <- function(standings, fixtures = NULL, rules = uefa_euro_2026_2
   }
   order_tied <- function(ids, depth = 0L) {
     if (length(ids) <= 1L) return(ids)
+    # Article 15.01d only restarts after points, difference and goals
+    # have all been compared within the original mini-table.
+    groups <- list(ids)
     for (criterion in h2h_criteria) {
       evaluated <- h2h_values(ids, criterion)
       if (!nrow(evaluated$rows)) missing <<- unique(c(missing, "head_to_head_evidence"))
-      groups <- phase16_euro_rank_metric_groups(ids, evaluated$values, TRUE)
+      groups <- do.call(c, lapply(groups, function(group) {
+        phase16_euro_rank_metric_groups(group, evaluated$values[match(group, ids)], TRUE)
+      }))
       decision <- paste(vapply(groups, function(group) paste(sort(group), collapse = "+"), character(1)), collapse = " > ")
       add_trace(criterion, ids, evaluated$counted_ids, decision, depth, ids)
-      if (length(groups) > 1L) {
-        return(unlist(lapply(groups, function(group) {
-          if (length(group) <= 1L) return(group)
-          add_trace("recursive_tied_subset", group, evaluated$counted_ids, "reapply_head_to_head", depth + 1L, group)
-          order_tied(group, depth + 1L)
-        }), use.names = FALSE))
-      }
+      if (length(groups) == length(ids)) break
+    }
+    if (length(groups) > 1L) {
+      return(unlist(lapply(groups, function(group) {
+        if (length(group) <= 1L) return(group)
+        add_trace("recursive_tied_subset", group, evaluated$counted_ids, "reapply_head_to_head", depth + 1L, group)
+        order_tied(group, depth + 1L)
+      }), use.names = FALSE))
     }
     order_overall(ids, 1L, depth)
   }

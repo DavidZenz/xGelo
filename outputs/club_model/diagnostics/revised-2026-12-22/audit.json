@@ -1,0 +1,28 @@
+{
+  "scope": "experiment_only",
+  "release_authorized": false,
+  "code": {
+    "runner": "e9db4105e32163cf98db8c44eed2bdc3134b0ec9fbf4396d72f76314d871689d",
+    "engine": "43324c7af1c60804f252a80266fef146092d32838b801c4633d34b5cfe652c05",
+    "inventory": "80a9ee649c8e46f56205e70ed71882ab2ac8f8e9cc913f3f2b5329e4b8644967",
+    "review": "244e4e97475b26786dd4daf4d03256561bc0d39ffbe1108a0e07f75d5efec6dd",
+    "scorer": "67494c6e3cdb7ee2c9745d29f319d7f3a733dc9e81197787651f0d434160643b",
+    "verifier": "d2b4f9dc8b3d402a1d594efae62b7759e00a570cec89badd6cd0f288b03fe980"
+  },
+  "training": "32d68c27764a7e783425ec8e2547830736f7283a7f5982196278e21afb177aba",
+  "current": "9631fce2db2c0aa9217c8f24371d6aec69263b2990c1e5022623c3275b7c6a0c",
+  "protocol": "34e084ab9e88de48ac26d57477a8d9ad03ca36972eac9245a13ddf8da719f9a2",
+  "fold_hashes": {
+    "revised__rolling_origin_league_season__czech-republic__2026-27": "c5327ae5306e2166a0a3e0d76ddcba5e210a5117fde5a8962c50ff0ffdfb17e4",
+    "revised__heldout_league_transport__czech-republic__2026-27": "e08bf3d6aa2725f59b32504b54e0ac8c5bc3811775115346568ac89d0014be58",
+    "revised__rolling_origin_league_season__england__2026-27": "397cb645c739a00427742ff319b04f3d6780cf9e75b7a81470bee65b19272b41",
+    "revised__heldout_league_transport__england__2026-27": "a4ed9c81e22754fcf2b7a65498deffe7b9a79d262eeb07af0069ff0a146e90b5",
+    "revised__rolling_origin_league_season__germany__2026-27": "f94ffa08b199c526a36037c4d6d2c14b643e34bcc85cdcb722aa1cbdd1bba950",
+    "revised__heldout_league_transport__germany__2026-27": "2a8241b5f113e693c46781e779967b6ec9865f765eac02dbd7584b439cef912b",
+    "revised__rolling_origin_league_season__netherlands__2026-27": "97f0a74746d4dd9c23e60628342e881f732006f9213e1b5bdb6c380ae025d59c",
+    "revised__heldout_league_transport__netherlands__2026-27": "4e18719cd23cc8258a90b5de5c5b08afea61f5311d35ee2e75c04a36c7854800"
+  },
+  "runs": 2,
+  "bootstrap_seed": 1903003,
+  "failed": []
+}

@@ -94,7 +94,51 @@ The 2026-10-27 production inputs contain 16,277 unique regulation results from 4
 
 Inspect `outputs/club_model/production/fold_metrics.csv` and `promotion_gates.csv` after execution; a successful run installs the immutable club release selected by `outputs/releases/club/approved_release.csv`.
 
-## Current production release
+## Current release and independent evaluation
+
+The [production selector](../outputs/releases/club/approved_release.csv) points to
+[`club-v3-4a1b78ff0cbfc6cee30c3b9a`](../outputs/releases/club/club-v3-4a1b78ff0cbfc6cee30c3b9a/reports/model_card.md).
+The approved Elo and negative-binomial model uses fixed odds bands, partial
+draw pooling and a 5% blend of unadjusted estimates for match outcomes.
+Expected goals and likely scores still come from the original score grid.
+Tournament forecasts require their own approved rules and validated simulation.
+
+Both independent runs on eight new folds passed all 24 gates. The calibration
+gap was 0.009657 against a maximum of 0.010000. The 340 assessment matches
+came from four domestic leagues. CL accuracy is still uncertain. See the
+[release record](../.planning/operations/cl-revised-release-2026-12-22.md)
+for the replay instructions, model hashes and independent tournament checks.
+
+The [training inventory](../data/club/history_sources.csv) records the pinned
+OpenFootball sources. The [assessment inventory](../data/club/production_protocol/review/calibration-revised-2026-12-22/sources.csv)
+credits OpenFootball (CC0) and [OpenLigaDB](https://www.openligadb.de/lizenz).
+The OpenLigaDB results for England, Germany and the Netherlands and their
+adapted assessment data are available under the
+[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## Earlier forward evaluation
+
+The former release `club-v2-722003eeacbcc4875c4fc8dd` retained the venue-only
+baseline. Public forecasts require a promoted team-strength model.
+
+The [22 December evaluation](../outputs/club_model/diagnostics/forward-2026-12-22/README.md)
+tested the approved Elo calibration on 498 unique assessment fixtures. Both
+isolated training runs matched exactly. The challenger passed 23 of 24 gates.
+Its calibration gap of 0.032286 exceeded the 0.010000 maximum. That challenger
+was rejected. The forward inventory is separate from the original 26 folds.
+
+Use an isolated checkout of the [evaluation commit](https://github.com/DavidZenz/xGelo/commit/78ec889dd7ab40bda82bd9a3ad20a68a224d2df0)
+with the pinned sources, accepted generation and both runs' local checkpoints.
+Keep the live selector in place in the production checkout.
+
+```sh
+python3 scripts/verify_club_forward_folds.py
+python3 scripts/verify_club_forward_results.py
+python3 scripts/verify_club_revised_folds.py
+python3 scripts/verify_club_revised_results.py
+```
+
+## Archived October release and render
 
 `club-v2-7aff9c991e39f1b1459a9418` uses the approved venue-only negative-binomial baseline with raw 1X2 probabilities. It does not distinguish team strength. The Elo candidate improved proper scores but failed the frozen calibration comparison, so it was not promoted. Every absolute integrity/coverage gate and both independent 26-fold executions passed.
 

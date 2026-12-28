@@ -101,5 +101,96 @@ euro_render_schedule <- function(payload, registry) {
     }
     group.addEventListener("change",selectGroup);team.addEventListener("change",filter);
     group.value="L";selectGroup();el("filters").hidden=false;
-    })();</script></main></body></html>')
+    })();</script></main>', phase21_national_interface("euro"), '</body></html>')
+}
+
+# Only installed, replayed outcomes can reach this branch. These checks are
+# repeated against the serialized payload before the existing batch promotion.
+euro_validate_active <- function(p, now) {
+  m <- p$metadata
+  require_euro <- function(ok) if (!isTRUE(ok)) stop("EURO forecasts lack verified active inputs", call. = FALSE)
+  checked <- phase21_non_wc_time(m$last_refresh_at_utc)
+  hashes <- c("source_bundle_sha256","model_sha256","calibrator_sha256","release_manifest_sha256",
+    "forecast_input_sha256","forecast_input_provenance_sha256","forecast_input_state_sha256","outcomes_manifest_sha256")
+  require_euro(is.null(p$schedule_preview) && identical(m$production_eligible, TRUE) &&
+    identical(m$forecast_status, "available") && identical(m$source_status, "accepted") &&
+    m$lifecycle_state %in% c("scheduled","in_progress","complete") && m$simulation_seed == 16017L &&
+    m$simulation_count == 10000L && is.finite(now) && is.finite(checked) && checked <= now + 300 &&
+    now - checked <= 48 * 3600 && identical(m$freshness_status, "fresh") &&
+    all(vapply(hashes, function(k) grepl("^[0-9a-f]{64}$", phase21_safe_scalar(m[[k]])), logical(1))))
+  rows <- function(section, n) {
+    x <- p$sections[[section]]
+    require_euro(identical(x$status, "available") && length(x$rows) == n)
+    x$rows
+  }
+  field <- function(data, k) vapply(data, function(x) phase21_safe_scalar(x[[k]]), character(1))
+  groups <- rows("structure", 12L)
+  matches <- rows("fixtures", 192L)
+  forecasts <- rows("match_forecasts", 192L)
+  results <- rows("results", 192L)
+  standings <- rows("standings", 54L)
+  positions <- rows("projected_outcomes", 246L)
+  paths <- rows("progression_probabilities", 324L)
+  ids <- field(matches, "fixture_id")
+  teams <- field(standings, "team_id")
+  require_euro(!anyDuplicated(teams) && !anyDuplicated(ids) &&
+    setequal(teams, field(matches, "home_team_id")) && setequal(teams, field(matches, "away_team_id")) &&
+    setequal(teams, field(positions, "team_id")) && setequal(teams, field(paths, "team_id")) &&
+    setequal(ids, field(forecasts, "fixture_id")) && setequal(ids, field(results, "fixture_id")) &&
+    setequal(field(groups, "display_name"), paste("Group", LETTERS[1:12])) &&
+    setequal(field(matches, "group_id"), field(groups, "group_id")))
+  f <- forecasts[match(ids, field(forecasts, "fixture_id"))]
+  r <- results[match(ids, field(results, "fixture_id"))]
+  for (i in seq_along(matches)) {
+    game <- matches[[i]]
+    at <- phase21_non_wc_time(game$confirmed_kickoff_at_utc)
+    x <- f[[i]]
+    require_euro(isTRUE(game$kickoff_confirmed) && is.finite(at) && game$matchday %in% 1:10 &&
+      x$parent_state_manifest_sha256 == m$forecast_input_state_sha256)
+    if (game$source_status == "UPCOMING") {
+      prob <- as.numeric(unlist(x[c("p_home","p_draw","p_away")]))
+      require_euro(r[[i]]$match_status == "scheduled" && at > now && x$forecast_status == "available" &&
+        x$primary_probability_view == "calibrated_1x2" && x$model_release_id == m$model_release_id &&
+        length(prob) == 3L && all(is.finite(prob) & prob >= 0 & prob <= 1) && abs(sum(prob) - 1) <= 1e-10)
+    } else {
+      require_euro(game$source_status == "FINISHED" && r[[i]]$match_status == "completed" &&
+        x$forecast_status == "unavailable" && x$suppression_reason == "status_ineligible" &&
+        !any(nzchar(field(list(x), "p_home"))) && !any(nzchar(field(list(x), "p_draw"))) &&
+        !any(nzchar(field(list(x), "p_away"))))
+    }
+  }
+  require_euro(all(field(paths, "state_manifest_sha256") == m$forecast_input_state_sha256) &&
+    all(field(paths, "status") == "available") && all(field(paths, "projection_run_id") == m$projection_run_id))
+  for (key in c("qualified","direct","host_reserved","playoff","playoff_winner","via_nl")) {
+    data <- paths[field(paths, "path_id") == key]
+    prob <- as.numeric(field(data, "probability"))
+    require_euro(length(data) == 54L && setequal(teams, field(data, "team_id")) &&
+      all(is.finite(prob) & prob >= 0 & prob <= 1))
+    if (key == "qualified") require_euro(abs(sum(prob) - 24) <= 1e-10)
+    if (key == "direct") require_euro(abs(sum(prob) - 20) <= 1e-10)
+  }
+  invisible(TRUE)
+}
+
+euro_render_active <- function(payload, registry) {
+  euro_validate_active(payload, phase21_non_wc_time(payload$metadata$generated_at_utc))
+  esc <- phase21_html_escape
+  # The no-script view uses accepted fixtures only. Probabilities appear
+  # after the browser verifies the snapshot clock and every scheduled match.
+  rows <- payload$sections$fixtures$rows
+  rows <- rows[order(vapply(rows, function(f) f$confirmed_kickoff_at_utc, character(1)))]
+  fixtures <- vapply(rows, function(f) paste0("<li>", esc(f$confirmed_kickoff_at_utc),
+    " · ", esc(f$home_display_name), " vs ", esc(f$away_display_name), "</li>"), character(1))
+  paste0('<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">',
+    '<title>EURO 2028 qualifying · Forecasts and fixtures | xGelo</title>', phase21_ledger_head(),
+    '</head><body><div class="xg-topbar">', phase21_competition_navigation(payload$edition_id, registry),
+    '<div id="dashboard-status">UEFA fixtures</div></div><main data-route="euro-qualifying">',
+    '<h1>EURO 2028 qualifying</h1><p>All kick-offs in UTC. The interactive view checks forecast availability.</p>',
+    '<ol id="fixtures">', paste(fixtures, collapse = ""), '</ol>',
+    '<details id="source-lineage"><summary>Forecast inputs and publication details</summary><dl>',
+    phase17_render_metadata(payload$metadata), '</dl></details>',
+    '<details id="data-credits"><summary>Data credits</summary>', esc(phase17_canonical_json(payload$credits)), '</details>',
+    '<script id="dashboard-data" type="application/json">', phase21_json_script_escape(rawToChar(phase21_payload_bytes(payload))),
+    '</script></main>', phase21_national_interface("euro", active = TRUE), '</body></html>')
 }
